@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GMWID · GeoMermaids World Infrastructures Dataset</title>
-<meta name="description" content="GMWID: the world's power, telecoms, oil and gas, and water infrastructure from OpenStreetMap, measured against and completed from authoritative open sources. GeoParquet, one file per layer, rebuilt weekly, coverage published with every build.">
+<meta name="description" content="GMWID: the world's power, telecoms, oil and gas, and water infrastructure from OpenStreetMap, measured against and completed from authoritative open sources. GeoParquet, one file per layer, rebuilt monthly, coverage published with every build.">
 <link rel="canonical" href="https://gmwid.geomermaids.com/">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <meta name="theme-color" content="#d2553a">
@@ -140,7 +140,7 @@ footer a { color: var(--muted); }
 <p class="expansion">GeoMermaids World Infrastructures Dataset</p>
 
 <p class="lead">The world's power grids, telecom masts, pipelines, wells and water works, from OpenStreetMap, <strong>measured against authoritative open sources and completed where OpenStreetMap falls short</strong>. Every row says where it comes from, and every build publishes how OpenStreetMap compares with each source.</p>
-<p>GeoParquet 2.0, one whole-world file per layer, rebuilt every week. Query it from a URL with DuckDB, no account, no download.</p>
+<p>GeoParquet 2.0, one whole-world file per layer, rebuilt every month. Query it from a URL with DuckDB, no account, no download.</p>
 
 <div class="stats" id="stats">
   <div class="stat"><strong data-stat="layers">27</strong><span>layers</span></div>
@@ -159,21 +159,21 @@ footer a { color: var(--muted); }
   <li><strong>Match, strictest test first</strong>A feature counts as present in OpenStreetMap when OpenStreetMap carries its identifier (a <code>ref:US:EIA</code>, a UK well registration number, a pipeline PL number). Failing that, by location: inside an OpenStreetMap outline, or within a distance suited to the asset (25 m for a well, 500 m for a platform, 2 km for a power plant). Borderline cases count as present: a missed addition is better than a duplicate.</li>
   <li><strong>Add only what is missing</strong>Unmatched features become rows with the layer's exact columns, the tags a mapper would have used, and <code>origin</code> set to the source (<code>eia</code>, <code>nsta</code>). They have no <code>osm_id</code>. Where a better geometry exists (a solar farm's outline instead of a point), it is used.</li>
   <li><strong>Publish the measure</strong>Every build writes <code>_coverage.json</code>: how many features each source reports, how many OpenStreetMap has (by identifier or by location), and what was added. It is shown below, live.</li>
-  <li><strong>Credit, and fail loudly</strong>Every source is credited in the attribution file and the catalog. If a source cannot be downloaded, the build stops and last week's data stays online, rather than publishing a silently thinner dataset.</li>
+  <li><strong>Credit, and fail loudly</strong>Every source is credited in the attribution file and the catalog. If a source cannot be downloaded, the build stops and last month's data stays online, rather than publishing a silently thinner dataset.</li>
 </ol>
 
 <h2 id="coverage">Coverage, measured every build</h2>
-<p>Read live from this week's <a href="https://parquetry.geomermaids.com/gmwid/latest/_coverage.json"><code>_coverage.json</code></a>. Bars are split into what OpenStreetMap already has, found by identifier or by location, and what GMWID adds.</p>
+<p>Read live from the latest build's <a href="https://parquetry.geomermaids.com/gmwid/latest/_coverage.json"><code>_coverage.json</code></a>. Bars are split into what OpenStreetMap already has, found by identifier or by location, and what GMWID adds.</p>
 <div class="legend" aria-hidden="true">
   <span style="--sw: var(--c-id)">in OpenStreetMap, by identifier</span>
   <span style="--sw: var(--c-loc)">in OpenStreetMap, by location</span>
   <span style="--sw: var(--c-add)">added by GMWID</span>
   <span style="--sw: var(--muted)">left out (the source itself has doubts)</span>
 </div>
-<div id="coverage-blocks"><p class="loading">Loading this week's coverage…</p></div>
+<div id="coverage-blocks"><p class="loading">Loading the latest coverage…</p></div>
 
 <h2 id="layers">What is inside</h2>
-<p>27 layers in four groups, with the data model of <a href="https://openinframap.org">Open Infrastructure Map</a>: voltages parsed to kV per circuit, outputs to MW, plants and substations assembled from their OpenStreetMap relations, and every OpenStreetMap tag kept. Row counts are this week's.</p>
+<p>27 layers in four groups, with the data model of <a href="https://openinframap.org">Open Infrastructure Map</a>: voltages parsed to kV per circuit, outputs to MW, plants and substations assembled from their OpenStreetMap relations, and every OpenStreetMap tag kept. Row counts are the latest build's.</p>
 <div class="table-wrap">
 <table id="layers-table">
   <thead><tr><th>Layer</th><th class="num">Rows</th><th>Enrichment</th></tr></thead>
@@ -535,7 +535,7 @@ async function loadCoverage() {
     host.textContent = "";
     for (const b of blocks(cov)) host.append(renderBlock(b));
   } catch (e) {
-    host.innerHTML = '<p class="loading">This week\'s coverage could not be read right now.</p>';
+    host.innerHTML = '<p class="loading">The latest coverage could not be read right now.</p>';
   }
 }
 
