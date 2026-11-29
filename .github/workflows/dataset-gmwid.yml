@@ -8,7 +8,9 @@
 #
 #   plan    Geofabrik's top-level regions (africa ... south-america).
 #   filter  one job per region: download, keep the infrastructure (~0.5%),
-#           upload the subset as an artifact.
+#           keep the subset in parquetry-state/gmwid/, upload it as an
+#           artifact. When Geofabrik refuses the download, the subset kept
+#           by an earlier run (at most 3 weeks old) stands in.
 #   build   merge the subsets (osmium merge writes an object present in two
 #           regions once), build every layer, verify every file, tile each
 #           layer into <layer>.pmtiles (listed in _manifest.json), and with
@@ -57,6 +59,9 @@ env:
   # A scheduled run has no inputs: it is a full publish.
   STAGE: ${{ inputs.stage || 'publish' }}
   REMOTE: parquetry:parquetry/gmwid
+  # Each region's filtered subset, kept for a run that Geofabrik refuses.
+  STATE: parquetry:parquetry-state/gmwid
+  KEPT_MAX_DAYS: "21"
   PUBLIC: https://parquetry.geomermaids.com/gmwid
   GAUL_L1: https://parquetry.geomermaids.com/gaul/2024/GAUL_2024_L1.parquet
   OGIM_RECORD: "22835235"
@@ -80,16 +85,40 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
+      # The repository's snapshot of the index (scripts/geofabrik_index.json,
+      # the nightly's fallback too) stands in when Geofabrik refuses the
+      # runner (2026-11-22) or serves an index with no top-level region.
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/geofabrik_index.json
+          sparse-checkout-cone-mode: false
+
       - name: Geofabrik top-level regions
         id: plan
         run: |
-          curl -fsSL --retry 3 https://download.geofabrik.de/index-v1-nogeom.json -o index.json
+          curl -fsSL --retry 3 https://download.geofabrik.de/index-v1-nogeom.json -o index.json \
+            || echo "::warning::Geofabrik's index could not be downloaded"
           python3 - "${{ inputs.regions }}" <<'EOF' >> "$GITHUB_OUTPUT"
           import json, sys
           only = set(sys.argv[1].split())
-          regions = [{"id": p["id"], "url": p["urls"]["pbf"]}
-                     for p in (f["properties"] for f in json.load(open("index.json"))["features"])
-                     if "parent" not in p and (not only or p["id"] in only)]
+
+          def top_level(path):
+              try:
+                  features = json.load(open(path))["features"]
+                  # Since 2026-11-20 a top-level region has "parent": null;
+                  # before, it had no "parent" key.
+                  return [{"id": p["id"], "url": p["urls"]["pbf"]}
+                          for p in (f["properties"] for f in features)
+                          if not p.get("parent")]
+              except (OSError, ValueError, KeyError, TypeError):
+                  return []
+
+          regions = top_level("index.json")
+          if not regions:
+              print("::warning::Geofabrik's index lists no top-level region; "
+                    "planned from scripts/geofabrik_index.json", file=sys.stderr)
+              regions = top_level("scripts/geofabrik_index.json")
+          regions = [r for r in regions if not only or r["id"] in only]
           missing = only - {r["id"] for r in regions}
           if missing or not regions:
               sys.exit(f"unknown regions: {sorted(missing)}")
@@ -119,26 +148,66 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends osmium-tool
-          osmium --version | sed -n 1p
+          curl -fsSL --retry 3 https://rclone.org/install.sh | sudo bash >/dev/null
+          osmium --version | sed -n 1p; rclone version | sed -n 1p
 
       - uses: astral-sh/setup-uv@v10.1.0
       - run: uv sync --project scripts
 
+      # Geofabrik blocks an address that downloads more than 200 GB in three
+      # days, and the runners share addresses: a refused download is normal
+      # (scripts/source_pbf.sh). The region's subset from an earlier run, kept
+      # in the state bucket, then stands in, up to KEPT_MAX_DAYS old; the
+      # ATTRIBUTION.txt dates say which data each region carries.
       - name: Download ${{ matrix.id }} from Geofabrik
+        id: download
         run: |
-          "$GITHUB_WORKSPACE/scripts/fetch_pbf.sh" "${{ matrix.url }}" "$WORK/source.osm.pbf" \
-            "osm-geoparquet-infrastructure/1.0 (+https://geoparquet.geomermaids.com/)"
-          ls -lh "$WORK/source.osm.pbf"
-          osmium fileinfo -g header.option.osmosis_replication_timestamp "$WORK/source.osm.pbf" \
-            | tee "$WORK/${{ matrix.id }}.timestamp"
+          if "$GITHUB_WORKSPACE/scripts/fetch_pbf.sh" "${{ matrix.url }}" "$WORK/source.osm.pbf" \
+              "osm-geoparquet-infrastructure/1.0 (+https://geoparquet.geomermaids.com/)"; then
+            ls -lh "$WORK/source.osm.pbf"
+            osmium fileinfo -g header.option.osmosis_replication_timestamp "$WORK/source.osm.pbf" \
+              | tee "$WORK/${{ matrix.id }}.timestamp"
+            echo "fresh=true" >> "$GITHUB_OUTPUT"
+          else
+            rm -f "$WORK/source.osm.pbf"
+            echo "fresh=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Keep the infrastructure
+        if: steps.download.outputs.fresh == 'true'
         run: |
           start=$(date +%s)
           uv run --project scripts python scripts/datasets/infra.py filter \
             "$WORK/source.osm.pbf" "$WORK/${{ matrix.id }}.osm.pbf"
           echo "filtered in $(( $(date +%s) - start )) s"
           ls -lh "$WORK/${{ matrix.id }}.osm.pbf"
+
+      - name: Keep the subset for the next run
+        if: steps.download.outputs.fresh == 'true'
+        run: |
+          rclone copyto "$WORK/${{ matrix.id }}.osm.pbf" "$STATE/${{ matrix.id }}.osm.pbf"
+          rclone copyto "$WORK/${{ matrix.id }}.timestamp" "$STATE/${{ matrix.id }}.timestamp"
+          echo "kept for the next run: $STATE/${{ matrix.id }}.osm.pbf"
+
+      - name: Kept subset (Geofabrik refused the download)
+        if: steps.download.outputs.fresh != 'true'
+        run: |
+          id="${{ matrix.id }}"
+          # On R2 a missing key copies as nothing and rclone exits 0: test the files.
+          rclone copyto "$STATE/$id.osm.pbf" "$WORK/$id.osm.pbf" 2>/dev/null || true
+          rclone copyto "$STATE/$id.timestamp" "$WORK/$id.timestamp" 2>/dev/null || true
+          if [ ! -s "$WORK/$id.osm.pbf" ] || [ ! -s "$WORK/$id.timestamp" ]; then
+            echo "::error::Geofabrik refused the download of $id and no subset is kept at $STATE/$id.osm.pbf"
+            exit 1
+          fi
+          ts="$(tr -d '[:space:]' < "$WORK/$id.timestamp")"
+          age=$(( ( $(date -u +%s) - $(date -u -d "$ts" +%s) ) / 86400 ))
+          if [ "$age" -gt "$KEPT_MAX_DAYS" ]; then
+            echo "::error::Geofabrik refused the download of $id and the kept subset is $age days old ($ts; limit $KEPT_MAX_DAYS)"
+            exit 1
+          fi
+          echo "::warning::Geofabrik refused the download of $id; building from the subset kept on $ts ($age day(s) old)"
+          ls -lh "$WORK/$id.osm.pbf"
 
       - uses: actions/upload-artifact@v7.0.1
         with:
