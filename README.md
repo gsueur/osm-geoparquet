@@ -537,6 +537,15 @@ index, built weekly by `dataset-copernicus-dem.yml`
 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under
 COPERNICUS by the European Union and ESA; all rights reserved."
 
+GEM-15 (Google's elevation models at 15 m: a bare-earth terrain model and a
+surface model, about half the land) has the same kind of index, built weekly
+by `dataset-gem15.yml` (`scripts/datasets/gem15_index.py`) at
+`https://parquetry.geomermaids.com/gem-15/index/`: `gem15-tiles.parquet`
+(the 3DEP index's columns, two rows per 1 degree cell, products `gem15-dtm`
+and `gem15-dsm`) and `gem15-tiles.pmtiles`. The COGs stay in Google's public
+bucket `climate-and-sustainability` (CORS open), in WGS 84 / UTM, heights
+above EGM96. No Portolan catalog yet. Credit: "GEM-15, Google, CC BY 4.0."
+
 Sentinel-2 Level-2A has a scene index, built once a day by
 `dataset-sentinel2.yml` (`scripts/datasets/sentinel2_index.py`) at
 `https://parquetry.geomermaids.com/sentinel-2/index/`: one Parquet file per
