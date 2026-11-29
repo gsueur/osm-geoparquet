@@ -10,7 +10,7 @@
 #   filter  one job per region: download, keep the infrastructure (~0.5%),
 #           keep the subset in parquetry-state/gmwid/, upload it as an
 #           artifact. When Geofabrik refuses the download, the subset kept
-#           by an earlier run (at most 3 weeks old) stands in.
+#           by an earlier run (at most 45 days old) stands in.
 #   build   merge the subsets (osmium merge writes an object present in two
 #           regions once), build every layer, verify every file, tile each
 #           layer into <layer>.pmtiles (listed in _manifest.json), and with
@@ -24,8 +24,8 @@
 #   build    everything but the upload; the output is kept as an artifact.
 #   publish  the same, then replace latest/ and the repository files.
 #
-# Runs weekly (Sunday 06:47 UTC) as a publish, and on demand. A failed run
-# publishes nothing, so latest/ keeps the previous week; ntfy says which
+# Runs monthly (the 2nd, 06:47 UTC) as a publish, and on demand. A failed
+# run publishes nothing, so latest/ keeps the previous month; ntfy says which
 # (NTFY_TOPIC, the nightly's secret).
 #
 # Needs the same secrets as the nightly: R2_ACCESS_KEY_ID,
@@ -35,10 +35,13 @@ name: dataset-gmwid
 
 on:
   schedule:
-    # Weekly, Sunday 06:47 UTC: Geofabrik's continental extracts carry the
-    # previous evening's data (~20:20 UTC), and off the hour because GitHub
-    # queues scheduled runs late at :00. A scheduled run publishes.
-    - cron: "47 6 * * 0"
+    # Monthly, the 2nd at 06:47 UTC: each run downloads ~90 GB of
+    # continental extracts from Geofabrik, which blocks an address past
+    # 200 GB in three days (weekly until 2026-11). Not the 1st, the nightly's
+    # monthly snapshot. Geofabrik's continental extracts carry the previous
+    # evening's data (~20:20 UTC), and off the hour because GitHub queues
+    # scheduled runs late at :00. A scheduled run publishes.
+    - cron: "47 6 2 * *"
   workflow_dispatch:
     inputs:
       stage:
@@ -61,7 +64,8 @@ env:
   REMOTE: parquetry:parquetry/gmwid
   # Each region's filtered subset, kept for a run that Geofabrik refuses.
   STATE: parquetry:parquetry-state/gmwid
-  KEPT_MAX_DAYS: "21"
+  # One missed month: a subset kept by last month's run stands in.
+  KEPT_MAX_DAYS: "45"
   PUBLIC: https://parquetry.geomermaids.com/gmwid
   GAUL_L1: https://parquetry.geomermaids.com/gaul/2024/GAUL_2024_L1.parquet
   OGIM_RECORD: "22835235"
@@ -264,7 +268,7 @@ jobs:
       # the build adds the operating plants OSM lacks. EIA's page lists
       # placeholder links for months not yet published (they answer 503), so
       # the newest link that serves a real file wins. No file, no build:
-      # latest/ keeps last week rather than silently losing those plants.
+      # latest/ keeps last month rather than silently losing those plants.
       - name: EIA-860M, newest month
         run: |
           python3 - <<'EOF'

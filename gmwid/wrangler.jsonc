@@ -1,7 +1,7 @@
 // GMWID, the GeoMermaids World Infrastructures Dataset: its page.
 // Workers + Static Assets, like site/. The page reads the live build
 // (_manifest.json, _layers.json, _coverage.json, ATTRIBUTION.txt) from
-// parquetry.geomermaids.com/gmwid/ in the browser, so a new weekly build
+// parquetry.geomermaids.com/gmwid/ in the browser, so a new monthly build
 // updates it without a redeploy.
 //
 // Deploy from gmwid/:
