@@ -121,6 +121,9 @@ DATASETS = [
     ("copernicus-dem", "The Copernicus DEM GLO-30, the world's land at about 30 m, as a tile index: "
                        "one GeoParquet row per Cloud-Optimized GeoTIFF of the AWS Open Data "
                        "bucket, with a PMTiles grid of the footprints, relisted weekly.", SITE),
+    ("sentinel-2", "Every Sentinel-2 Level-2A scene of Element 84's Earth Search since 2015 as a "
+                   "Parquet index: one row per scene with its MGRS square, time and cloud cover, "
+                   "one file per year, updated daily. The images stay on AWS Open Data.", SITE),
 ]
 
 # Catalogs published by others, linked as they are: nothing is built or stored
