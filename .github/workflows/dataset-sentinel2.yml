@@ -13,8 +13,9 @@
 # The build fails when a year does not match the API's count, and when the
 # newest scene is more than 36 hours old (the API stopped taking scenes in,
 # or this index stopped following it). The script's selftest runs first.
-# Then the Portolan catalog at sentinel-2/catalog/ (sentinel2_catalog.py),
-# from the published index.
+# Then the MGRS squares at sentinel-2/grid/ (sentinel2_grid.py), only when the
+# set of squares changed, and the Portolan catalog at sentinel-2/catalog/
+# (sentinel2_catalog.py), from the published index and grid.
 #
 # Needs the R2 secrets the nightly uses.
 
@@ -124,6 +125,28 @@ jobs:
           live=$(curl -s "$PUBLIC/index/index.json?t=$(date +%s)" | jq -r .built)
           [ "$live" = "$(jq -r .built index/index.json)" ] || { echo "BAD index.json live is of $live"; fail=1; }
           exit $fail
+
+      # The MGRS squares as GeoParquet and PMTiles (sentinel2_grid.py), built
+      # only when a square appeared in the index or left it.
+      - name: MGRS grid, changed?
+        id: grid
+        if: ${{ !inputs.dry_run }}
+        run: uv run --project scripts python scripts/datasets/sentinel2_grid.py check
+
+      - name: MGRS grid, built and published
+        if: ${{ !inputs.dry_run && steps.grid.outputs.changed == 'true' }}
+        run: |
+          uv run --project scripts python scripts/datasets/pmtiles.py install --dest "$HOME/.local/bin"
+          export PATH="$HOME/.local/bin:$PATH"
+          uv run --project scripts python scripts/datasets/sentinel2_grid.py build --out-dir grid
+          uv run --project scripts python scripts/datasets/sentinel2_grid.py publish --out-dir grid --remote "$REMOTE"
+          for f in grid/grid.json grid/mgrs.parquet grid/mgrs.pmtiles; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -I "$PUBLIC/$f")
+            [ "$code" = "200" ] || { echo "BAD $f -> $code"; exit 1; }
+            echo "ok  $f"
+          done
+          range=$(curl -s -o /dev/null -w '%{http_code}' -r 0-16383 "$PUBLIC/grid/mgrs.pmtiles")
+          [ "$range" = "206" ] || { echo "BAD PMTiles range request -> $range"; exit 1; }
 
       # After the data, so the catalog never describes files that are not
       # there; rebuilt every run, so its rows, extent and dates follow the index.

@@ -6,11 +6,14 @@ Element 84's bucket on AWS Open Data.
 
   sentinel-2/catalog/catalog.json                          root
   sentinel-2/catalog/sentinel-2-l2a-scenes/collection.json the index: one Parquet
-                                                           file per year (`data-<year>`)
+                                                           file per year (`data-<year>`),
+                                                           and the MGRS squares (`grid`,
+                                                           `pmtiles`) with a style
 
 No item per scene: the Parquet files are the listing (one row per scene, with
 its MGRS square, time, cloud cover and box), read with DuckDB. Rows, sizes and
-checksums come from the published index.json; the extent from the files'
+checksums come from the published index.json and grid/grid.json (the squares,
+sentinel2_grid.py, left out until it is published); the extent from the files'
 footer statistics (a few KB per year, no scan); `updated` is the newest change
 the index holds (the latest `updated` of any scene), `checked` the build time.
 The thumbnail (scenes per MGRS square in the last full year) is committed
@@ -32,6 +35,7 @@ import json
 import shutil
 import sys
 import tempfile
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -39,6 +43,9 @@ import duckdb
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from datasets.sentinel2_index import ATTRIBUTION, COLLECTION as SOURCE_COLLECTION
+from datasets.gaul_catalog import STYLE_TYPE, WEB_MAP_LINKS_EXT
+from datasets.pmtiles import PMTILES_TYPE
+from datasets.sentinel2_grid import GRID_URL, LAYER as GRID_LAYER, PROPERTY as GRID_PROPERTY
 from datasets.sentinel2_index import PUBLIC as INDEX_URL
 
 import catalog as shared  # scripts/catalog.py
@@ -116,6 +123,74 @@ def read_index() -> dict:
         return json.load(r)
 
 
+def read_grid(path: Path | None = None) -> dict | None:
+    """The published grid.json (or a local one), None while there is none."""
+    if path:
+        return json.loads(path.read_text())
+    try:
+        with urllib.request.urlopen(f"{GRID_URL}/grid.json", timeout=60) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise
+
+
+def style(grid: dict) -> dict:
+    src = f"pmtiles://{GRID_URL}/{grid['files']['pmtiles']['file']}"
+    return {
+        "version": 8, "name": "Sentinel-2 MGRS squares",
+        "sources": {"data": {"type": "vector", "url": src, "attribution": ATTRIBUTION}},
+        "layers": [
+            {"id": "squares-fill", "type": "fill", "source": "data", "source-layer": GRID_LAYER,
+             "paint": {"fill-color": "#4f8fb0", "fill-opacity": 0.08}},
+            {"id": "squares-outline", "type": "line", "source": "data", "source-layer": GRID_LAYER,
+             "paint": {"line-color": "#2f6f8f",
+                       "line-width": ["interpolate", ["linear"], ["zoom"], 2, 0.2, 9, 1.2]}},
+        ],
+    }
+
+
+def grid_assets(grid: dict) -> tuple[dict, list[dict]]:
+    """The squares' GeoParquet, PMTiles and style, and the web-map link."""
+    pq, pm = grid["files"]["parquet"], grid["files"]["pmtiles"]
+    paths = {k: f"{DATASET_PREFIX}/grid/{f['file']}" for k, f in grid["files"].items()}
+
+    def s3(path: str) -> dict:
+        return {"s3": {"href": f"s3://{BUCKET}/{path}", "title": f"S3 endpoint {S3_ENDPOINT}, path style"}}
+
+    assets = {
+        "grid": {"href": f"{PUBLIC_BASE}/{paths['parquet']}", "type": PARQUET_TYPE,
+                 "title": "MGRS squares, GeoParquet", "roles": ["data"],
+                 "description": f"{pq['rows']:,} squares, the ones the index holds: "
+                                f"{GRID_PROPERTY}, epsg (the square's UTM zone) and its exact "
+                                f"109.8 km outline (OGC:CRS84), split at the antimeridian.",
+                 "file:size": pq["bytes"], "file:checksum": "1220" + pq["sha256"],
+                 "table:primary_geometry": "geometry",
+                 "table:columns": [
+                     {"name": GRID_PROPERTY, "type": "VARCHAR",
+                      "description": "The square, as `tile` in the index (31TFL)."},
+                     {"name": "epsg", "type": "INTEGER",
+                      "description": "The square's UTM zone, 326xx north or 327xx south: the "
+                                     "CRS of its images."},
+                     {"name": "geometry", "type": "GEOMETRY",
+                      "description": "The square's outline, lon/lat (OGC:CRS84); a MultiPolygon "
+                                     "when split at the antimeridian."}],
+                 "alternate": s3(paths["parquet"])},
+        "pmtiles": {"href": f"{PUBLIC_BASE}/{paths['pmtiles']}", "type": PMTILES_TYPE,
+                    "title": "MGRS squares, vector tiles", "roles": ["visual"],
+                    "description": f"PMTiles, layer `{pm['layer']}`, zoom {pm['zooms'][0]} to "
+                                   f"{pm['zooms'][1]}, property `{GRID_PROPERTY}`.",
+                    "file:size": pm["bytes"], "file:checksum": "1220" + pm["sha256"],
+                    "alternate": s3(paths["pmtiles"])},
+        "style": {"href": "./styles/default.json", "type": STYLE_TYPE,
+                  "title": "MGRS squares", "roles": ["style", "default"]},
+    }
+    link = {"rel": "pmtiles", "href": f"{PUBLIC_BASE}/{paths['pmtiles']}", "type": PMTILES_TYPE,
+            "title": "MGRS squares, vector tiles", "pmtiles:layers": [pm["layer"]]}
+    return assets, [link]
+
+
 def year_url(year: str) -> str:
     return f"{INDEX_URL}/year={year}/scenes.parquet"
 
@@ -144,7 +219,7 @@ def utc(ts: str) -> str:
     return ts[:19] + "Z"
 
 
-def build_collection(index: dict, m: dict) -> dict:
+def build_collection(index: dict, m: dict, grid: dict | None) -> dict:
     missing = [c for c, _ in m["columns"] if c not in COLUMN_DOCS]
     if missing:
         sys.exit(f"no column doc for {missing}")
@@ -160,9 +235,11 @@ def build_collection(index: dict, m: dict) -> dict:
             "alternate": {"s3": {"href": f"s3://{BUCKET}/{path}",
                                  "title": f"S3 endpoint {S3_ENDPOINT}, path style"}}}
     updated = max(utc(e["updated"]) for e in years.values())
+    g_assets, g_links = grid_assets(grid) if grid else ({}, [])
     return {
         "type": "Collection", "stac_version": "1.1.0",
-        "stac_extensions": [PORTOLAN_SCHEMA, PARTITION_EXT, TABLE_EXT, FILE_EXT, ALTERNATE_EXT],
+        "stac_extensions": [PORTOLAN_SCHEMA, PARTITION_EXT, TABLE_EXT, FILE_EXT, ALTERNATE_EXT,
+                            *([WEB_MAP_LINKS_EXT] if grid else [])],
         "id": COLLECTION,
         "title": "Sentinel-2 L2A scenes (Collection 1, worldwide, since 2015)",
         "description": (
@@ -175,7 +252,11 @@ def build_collection(index: dict, m: dict) -> dict:
             f"{SOURCE_BUCKET}, at an address built from the row. A table without geometry: "
             f"filter on `tile` (rows are sorted by tile, then time) or on the box columns. "
             f"Earth Search's Collection 1 holds few scenes before 2018 and in 2022: the index "
-            f"has what the API has, counted against it. Credit: {ATTRIBUTION}"),
+            f"has what the API has, counted against it. "
+            + (f"The {grid['squares']:,} MGRS squares it holds come as GeoParquet and PMTiles "
+               f"(layer `{GRID_LAYER}`, property `{GRID_PROPERTY}`) for map pickers. "
+               if grid else "")
+            + f"Credit: {ATTRIBUTION}"),
         "keywords": ["Sentinel-2", "Level-2A", "L2A", "Copernicus", "satellite imagery",
                      "scene index", "MGRS", "Earth Search", "Parquet", "worldwide"],
         "license": "other",
@@ -197,6 +278,7 @@ def build_collection(index: dict, m: dict) -> dict:
                           for n, t in m["columns"]],
         "assets": {
             **assets,
+            **g_assets,
             "thumbnail": {"href": "./thumbnail.png", "type": "image/png",
                           "title": "Scenes per MGRS square", "roles": ["thumbnail"],
                           "file:size": THUMB.stat().st_size, "file:checksum": multihash(THUMB)},
@@ -209,6 +291,7 @@ def build_collection(index: dict, m: dict) -> dict:
             LICENSE_LINK, VIA_LINK, CANONICAL_LINK,
             {"rel": "related", "href": f"{INDEX_URL}/index.json", "type": "application/json",
              "title": "Build time, rows, sizes and checksums per year"},
+            *g_links,
         ],
     }
 
@@ -297,6 +380,37 @@ def year_table(index: dict) -> str:
     return "| Year | Scenes | File |\n|---|---|---|\n" + rows
 
 
+def grid_row(col: dict) -> str:
+    if "pmtiles" not in col["assets"]:
+        return ""
+    g, t = col["assets"]["grid"], col["assets"]["pmtiles"]
+    return (f"| MGRS squares | [`mgrs.parquet`]({g['href']}), {g['file:size'] / 1e6:,.1f} MB; "
+            f"[`mgrs.pmtiles`]({t['href']}), layer `{GRID_LAYER}`, property `{GRID_PROPERTY}`, "
+            f"{t['file:size'] / 1e6:,.1f} MB |\n")
+
+
+def grid_md(col: dict) -> str:
+    if "pmtiles" not in col["assets"]:
+        return ""
+    g, t = col["assets"]["grid"]["href"], col["assets"]["pmtiles"]["href"]
+    return f"""
+## MGRS squares
+
+One polygon per square the index holds, computed from its id: 10,980 pixels
+of 10 m in its UTM zone (`epsg`), 109.8 km on a side, overlapping its east
+and south neighbours by 9.8 km; split at the antimeridian. `{g}` (GeoParquet,
+`{GRID_PROPERTY}`, `epsg`, `geometry`) and `{t}` (layer `{GRID_LAYER}`,
+property `{GRID_PROPERTY}`), rebuilt when a square appears in or leaves the
+index. The squares under a point (often two to four: they overlap):
+
+```sql
+INSTALL spatial; LOAD spatial; INSTALL httpfs; LOAD httpfs;
+SELECT {GRID_PROPERTY} FROM read_parquet('{g}')
+WHERE ST_Contains(geometry, ST_Point({EXAMPLE[0]}, {EXAMPLE[1]}));
+```
+"""
+
+
 def collection_readme(col: dict, index: dict) -> str:
     schema = "\n".join(f"| `{c['name']}` | `{c['type']}` | {c['description']} |"
                        for c in col["table:columns"])
@@ -310,13 +424,13 @@ def collection_readme(col: dict, index: dict) -> str:
 | Index | `year=<YYYY>/scenes.parquet`, {col['partition:file_count']} files, {col['table:row_count']:,} rows |
 | Source | {STAC_API}, collection `{SOURCE_COLLECTION}` |
 | Images | {IMAGES}/ |
-
+{grid_row(col)}
 {year_table(index)}
 
 ## Access
 
 {access_md()}
-
+{grid_md(col)}
 ## Columns
 
 | Column | Type | Description |
@@ -366,8 +480,17 @@ then read their COGs with GDAL (`/vsicurl/`) or rasterio, a window at a time.
   four squares, each a separate scene of the same pass.
 - Earth Search's Collection 1 has few scenes before 2018 and in 2022. Say so
   rather than read it as cloud or gaps in acquisition.
-- Credit: {ATTRIBUTION}
+{grid_tip(col)}- Credit: {ATTRIBUTION}
 """
+
+
+def grid_tip(col: dict) -> str:
+    if "pmtiles" not in col["assets"]:
+        return ""
+    return (f"- The squares' outlines: {col['assets']['grid']['href']} (GeoParquet, "
+            f"`{GRID_PROPERTY}` and `geometry`), the tiles {col['assets']['pmtiles']['href']} "
+            f"(layer `{GRID_LAYER}`). For the square under a point, ST_Contains on it is exact; "
+            f"the scene boxes are only boxes.\n")
 
 
 def root_readme(root: dict, col: dict) -> str:
@@ -402,14 +525,20 @@ Images: {IMAGES}/. Credit: {ATTRIBUTION}
 
 # ---------- build ----------
 
-def build(dest: Path) -> dict:
+def build(dest: Path, grid_json: Path | None = None) -> dict:
     if not THUMB.is_file():
         sys.exit(f"missing {THUMB}: run the thumbnails command")
     if dest.exists():
         shutil.rmtree(dest)
     cdir = dest / COLLECTION
     index = read_index()
-    col = build_collection(index, measured(index))
+    grid = read_grid(grid_json)
+    col = build_collection(index, measured(index), grid)
+    if grid:
+        write_json(cdir / "styles" / "default.json", style(grid))
+        asset = col["assets"]["style"]
+        asset["file:size"] = (cdir / asset["href"]).stat().st_size
+        asset["file:checksum"] = multihash(cdir / asset["href"])
     write_json(cdir / "collection.json", col)
     shutil.copyfile(THUMB, cdir / "thumbnail.png")
     (cdir / "README.md").write_text(collection_readme(col, index))
@@ -485,6 +614,7 @@ def main() -> None:
     sub = p.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build")
     b.add_argument("--dest", type=Path, required=True)
+    b.add_argument("--grid-json", type=Path, help="a local grid.json instead of the published one")
     c = sub.add_parser("check")
     c.add_argument("tree", type=Path)
     u = sub.add_parser("publish")
@@ -493,7 +623,7 @@ def main() -> None:
     sub.add_parser("thumbnails")
     a = p.parse_args()
     if a.cmd == "build":
-        build(a.dest)
+        build(a.dest, a.grid_json)
         print(f"wrote {a.dest}/")
     elif a.cmd == "check":
         sys.exit(check(a.tree))
