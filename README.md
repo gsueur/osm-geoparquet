@@ -574,9 +574,14 @@ and rewrites the current year's file; every year is counted against the API
 is more than 36 hours old. The host answers a HEAD that carries a Range
 with 200: DuckDB-Wasm reads it by ranges with `reliableHeadRequests: false,
 allowFullHTTPReads: true`.
-Geobox's Sentinel-2 page and its assistant tool read this index. Its Portolan
-catalog (`sentinel2_catalog.py`, rebuilt by every run) is at
-`sentinel-2/catalog/`, linked from the root. Credit:
+Geobox's Sentinel-2 page and its assistant tool read this index. The squares
+it holds are at `sentinel-2/grid/` (`sentinel2_grid.py`): `mgrs.parquet`
+(GeoParquet: `mgrs_tile`, `epsg`, the square's exact 109.8 km outline computed
+from its MGRS id in its UTM zone, split at the antimeridian) and
+`mgrs.pmtiles` (layer `mgrs`, property `mgrs_tile`, zoom 1 to 8), rebuilt
+only when a square appears in or leaves the index. Its Portolan catalog
+(`sentinel2_catalog.py`, rebuilt by every run) is at `sentinel-2/catalog/`,
+linked from the root. Credit:
 "Contains modified Copernicus Sentinel data, processed by ESA; catalogued and
 hosted by Element 84 (Earth Search)."
 
