@@ -29,9 +29,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import shutil
 import sys
 import tempfile
+import time
 import urllib.request
 from pathlib import Path
 
@@ -40,6 +42,7 @@ import duckdb
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from datasets.sentinel2_index import ATTRIBUTION, COLLECTION as SOURCE_COLLECTION
 from datasets.sentinel2_index import PUBLIC as INDEX_URL
+from datasets.pmtiles import sha256 as pmtiles_sha256
 
 import catalog as shared  # scripts/catalog.py
 from catalog import (
@@ -111,18 +114,35 @@ COLUMN_DOCS = {
 }
 
 
-def read_index() -> dict:
-    with urllib.request.urlopen(f"{INDEX_URL}/index.json", timeout=60) as r:
+def read_index(index_dir: Path | None) -> dict:
+    """The run's index.json when given its folder (what it just uploaded: the edge
+    may still serve the previous one for five minutes), else the published one."""
+    if index_dir:
+        return json.loads((index_dir / "index.json").read_text())
+    with urllib.request.urlopen(f"{INDEX_URL}/index.json?t={time.time():.0f}", timeout=60) as r:
         return json.load(r)
+
+
+def year_source(index: dict, year: str, index_dir: Path | None) -> str:
+    """A year file to read footers from: the run's copy when it is the one
+    index.json describes, else the published file at a URL carrying its sha256,
+    which no cache holds an older copy of."""
+    e = index["years"][year]
+    if index_dir:
+        local = index_dir / f"year={year}" / "scenes.parquet"
+        if local.exists() and pmtiles_sha256(local) == e["sha256"]:
+            return str(local)
+    return f"{year_url(year)}?v={e['sha256'][:16]}"
 
 
 def year_url(year: str) -> str:
     return f"{INDEX_URL}/year={year}/scenes.parquet"
 
 
-def measured(index: dict) -> dict:
+def measured(index: dict, index_dir: Path | None = None) -> dict:
     """Extent and columns from the files' footers: no row is read."""
-    urls = [year_url(y) for y in sorted(index["years"]) if index["years"][y]["rows"]]
+    urls = [year_source(index, y, index_dir) for y in sorted(index["years"])
+            if index["years"][y]["rows"]]
     con = duckdb.connect()
     con.execute("INSTALL httpfs; LOAD httpfs;")
     stats = dict((r[0], r[1:]) for r in con.execute(
@@ -135,8 +155,12 @@ def measured(index: dict) -> dict:
                         "'%Y-%m-%dT%H:%M:%SZ')", [stats["datetime"][2]]).fetchone()[0]
     cols = [(r[0], r[1]) for r in con.execute(
         f"DESCRIBE SELECT * FROM read_parquet('{urls[-1]}', hive_partitioning = false)").fetchall()]
-    bbox = [stats["west"][0], stats["south"][0], stats["east"][1], stats["north"][1]]
-    return {"bbox": [round(v, 5) for v in bbox], "first": first, "columns": cols}
+    # Longitude: the whole range. Scenes cover every longitude, and a footer's
+    # min and max cannot tell a box across the antimeridian (west > east).
+    # Latitude rounded outward, so the extent holds every box.
+    bbox = [-180.0, math.floor(stats["south"][0] * 1e5) / 1e5, 180.0,
+            math.ceil(stats["north"][1] * 1e5) / 1e5]
+    return {"bbox": bbox, "first": first, "columns": cols}
 
 
 def utc(ts: str) -> str:
@@ -148,18 +172,22 @@ def build_collection(index: dict, m: dict) -> dict:
     missing = [c for c, _ in m["columns"] if c not in COLUMN_DOCS]
     if missing:
         sys.exit(f"no column doc for {missing}")
-    years = {y: e for y, e in sorted(index["years"].items()) if e["rows"]}
+    years = dict(sorted(index["years"].items()))
     assets = {}
     for y, e in years.items():
         path = f"{DATASET_PREFIX}/index/year={y}/scenes.parquet"
         assets[f"data-{y}"] = {
             "href": f"{PUBLIC_BASE}/{path}", "type": PARQUET_TYPE,
             "title": f"Scenes sensed in {y}", "roles": ["data"],
-            "description": f"{e['rows']:,} scenes, newest {utc(e['newest'])}.",
+            "description": (f"{e['rows']:,} scenes, newest {utc(e['newest'])}." if e["rows"]
+                            else "No scenes yet: the coming year's file, written ahead."),
             "file:size": e["bytes"], "file:checksum": "1220" + e["sha256"],
             "alternate": {"s3": {"href": f"s3://{BUCKET}/{path}",
                                  "title": f"S3 endpoint {S3_ENDPOINT}, path style"}}}
-    updated = max(utc(e["updated"]) for e in years.values())
+    stamps = [utc(e["updated"]) for e in years.values() if e.get("updated")]
+    if not stamps:
+        sys.exit("index.json gives no year an update time")
+    updated = max(stamps)
     return {
         "type": "Collection", "stac_version": "1.1.0",
         "stac_extensions": [PORTOLAN_SCHEMA, PARTITION_EXT, TABLE_EXT, FILE_EXT, ALTERNATE_EXT],
@@ -251,15 +279,15 @@ Credit for this index and what you derive from the images:
 > {ATTRIBUTION}"""
 
 
-def access_md() -> str:
+def access_md(year: int) -> str:
     x, y = EXAMPLE
     return f"""\
-The clearest scenes over a point this year:
+The clearest scenes over a point in {year}:
 
 ```sql
 INSTALL httpfs; LOAD httpfs;
 SELECT id, tile, datetime, cloud_cover, nodata_percent
-FROM read_parquet('{year_url('2026')}')
+FROM read_parquet('{year_url(year)}')
 WHERE west <= {x} AND east >= {x} AND south <= {y} AND north >= {y}
   AND cloud_cover < 10 AND nodata_percent < 5
 ORDER BY datetime DESC;
@@ -270,14 +298,22 @@ One MGRS square over several years (rows are sorted by tile: a filter on
 
 ```sql
 SELECT year(datetime) AS y, count(*) AS scenes, count(*) FILTER (cloud_cover < 10) AS clear
-FROM read_parquet(['{year_url('2024')}',
-                   '{year_url('2025')}'])
+FROM read_parquet(['{year_url(year - 1)}',
+                   '{year_url(year)}'])
 WHERE tile = '31UDQ'
 GROUP BY y ORDER BY y;
 ```
 
-Every year at once through the anonymous S3 endpoint ({S3_ENDPOINT}, path
-style, empty credentials): `read_parquet('{GLOB}', hive_partitioning = true)`.
+Every year at once, through the anonymous S3 endpoint (plain HTTPS cannot
+expand a glob because it has no listing):
+
+```sql
+CREATE SECRET parquetry (TYPE s3, KEY_ID '', SECRET '', ENDPOINT '{S3_ENDPOINT}',
+    URL_STYLE 'path', SCOPE 's3://{BUCKET}');
+SELECT year, count(*) AS scenes
+FROM read_parquet('{GLOB}', hive_partitioning = true)
+WHERE tile = '31UDQ' GROUP BY year ORDER BY year;
+```
 
 A scene's images are in its folder, built from the row:
 
@@ -289,6 +325,12 @@ A scene's images are in its folder, built from the row:
 31TFL in November 2026 is `31/T/FL/2026/11/<id>/`: one COG per band
 (`B04.tif` ... at 10, 20 or 60 m), `TCI.tif` (true colour, 10 m) and
 `L2A_PVI.jpg` (a 343 px preview)."""
+
+
+def newest_year(col: dict) -> int:
+    """The newest year with scenes, for the examples."""
+    return max(int(k[5:]) for k, a in col["assets"].items()
+               if k.startswith("data-") and not a["description"].startswith("No scenes"))
 
 
 def year_table(index: dict) -> str:
@@ -315,7 +357,7 @@ def collection_readme(col: dict, index: dict) -> str:
 
 ## Access
 
-{access_md()}
+{access_md(newest_year(col))}
 
 ## Columns
 
@@ -351,7 +393,7 @@ then read their COGs with GDAL (`/vsicurl/`) or rasterio, a window at a time.
 
 ## Access
 
-{access_md()}
+{access_md(newest_year(col))}
 
 ## Tips
 
@@ -402,14 +444,14 @@ Images: {IMAGES}/. Credit: {ATTRIBUTION}
 
 # ---------- build ----------
 
-def build(dest: Path) -> dict:
+def build(dest: Path, index_dir: Path | None = None) -> dict:
     if not THUMB.is_file():
         sys.exit(f"missing {THUMB}: run the thumbnails command")
     if dest.exists():
         shutil.rmtree(dest)
     cdir = dest / COLLECTION
-    index = read_index()
-    col = build_collection(index, measured(index))
+    index = read_index(index_dir)
+    col = build_collection(index, measured(index, index_dir))
     write_json(cdir / "collection.json", col)
     shutil.copyfile(THUMB, cdir / "thumbnail.png")
     (cdir / "README.md").write_text(collection_readme(col, index))
@@ -428,10 +470,10 @@ def check(tree: Path) -> int:
     return shared.check(tree, *shared.LOCAL_DATA, ignore=shared.LOCAL_GLOB_FINDINGS)
 
 
-def publish(remote: str, *, dry_run: bool) -> None:
+def publish(remote: str, *, dry_run: bool, index_dir: Path | None = None) -> None:
     with tempfile.TemporaryDirectory(prefix="sentinel-2-catalog-") as tmp:
         tree = Path(tmp) / "catalog"
-        build(tree)
+        build(tree, index_dir)
         if check(tree):
             sys.exit("catalog failed rashid; not uploading")
         shared.upload(tree, remote, CATALOG_PREFIX, dry_run=dry_run)
@@ -455,11 +497,13 @@ def thumbnails() -> None:
     year = dt.date.today().year - 1
     con = duckdb.connect()
     con.execute("INSTALL httpfs; LOAD httpfs;")
-    # The square's box is the widest box of its scenes; those across the
-    # antimeridian (west > east) are left out of the picture.
-    rows = con.execute(f"SELECT min(west), min(south), max(east), max(north), count(*) "
-                       f"FROM read_parquet('{year_url(year)}') WHERE east >= west "
-                       f"GROUP BY tile ORDER BY 5").fetchall()
+    # Every scene counts; the square's box is the widest box of its scenes
+    # that do not cross the antimeridian (west > east), and a square with only
+    # such scenes (a few in zones 1 and 60) is not drawn.
+    rows = con.execute(f"SELECT min(west) FILTER (east >= west), min(south), "
+                       f"max(east) FILTER (east >= west), max(north), count(*) "
+                       f"FROM read_parquet('{year_url(year)}') GROUP BY tile "
+                       f"HAVING count(*) FILTER (east >= west) > 0 ORDER BY 5").fetchall()
     top = sorted(r[4] for r in rows)[int(len(rows) * 0.98)]
     cmap = LinearSegmentedColormap.from_list("scenes", ["#d6e8f0", "#4f8fb0", "#123f5a"])
     fig = plt.figure(figsize=(6, 4), dpi=100)
@@ -485,20 +529,22 @@ def main() -> None:
     sub = p.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build")
     b.add_argument("--dest", type=Path, required=True)
+    b.add_argument("--index-dir", type=Path, help="the run's index folder (index.json, year files)")
     c = sub.add_parser("check")
     c.add_argument("tree", type=Path)
     u = sub.add_parser("publish")
     u.add_argument("--remote", required=True)
     u.add_argument("--dry-run", action="store_true")
+    u.add_argument("--index-dir", type=Path, help="the run's index folder (index.json, year files)")
     sub.add_parser("thumbnails")
     a = p.parse_args()
     if a.cmd == "build":
-        build(a.dest)
+        build(a.dest, a.index_dir)
         print(f"wrote {a.dest}/")
     elif a.cmd == "check":
         sys.exit(check(a.tree))
     elif a.cmd == "publish":
-        publish(a.remote, dry_run=a.dry_run)
+        publish(a.remote, dry_run=a.dry_run, index_dir=a.index_dir)
     else:
         thumbnails()
 
