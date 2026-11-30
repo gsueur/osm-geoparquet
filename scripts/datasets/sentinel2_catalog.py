@@ -1,0 +1,507 @@
+#!/usr/bin/env python3
+"""
+Render, validate and publish the Portolan catalog of the Sentinel-2 L2A scene
+index (sentinel2_index.py): the index is the dataset, the images stay in
+Element 84's bucket on AWS Open Data.
+
+  sentinel-2/catalog/catalog.json                          root
+  sentinel-2/catalog/sentinel-2-l2a-scenes/collection.json the index: one Parquet
+                                                           file per year (`data-<year>`)
+
+No item per scene: the Parquet files are the listing (one row per scene, with
+its MGRS square, time, cloud cover and box), read with DuckDB. Rows, sizes and
+checksums come from the published index.json; the extent from the files'
+footer statistics (a few KB per year, no scan); `updated` is the newest change
+the index holds (the latest `updated` of any scene), `checked` the build time.
+The thumbnail (scenes per MGRS square in the last full year) is committed
+under catalog/thumbnails/sentinel-2/. Spec: portolan-spec v0.3.0. Validator:
+rashid, through scripts/catalog.py.
+
+Usage:
+  uv run --project scripts --with matplotlib \\
+      python3 scripts/datasets/sentinel2_catalog.py thumbnails
+  python3 scripts/datasets/sentinel2_catalog.py build --dest build/sentinel-2-catalog
+  python3 scripts/datasets/sentinel2_catalog.py check build/sentinel-2-catalog
+  python3 scripts/datasets/sentinel2_catalog.py publish --remote parquetry:parquetry/sentinel-2
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import sys
+import tempfile
+import urllib.request
+from pathlib import Path
+
+import duckdb
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from datasets.sentinel2_index import ATTRIBUTION, COLLECTION as SOURCE_COLLECTION
+from datasets.sentinel2_index import PUBLIC as INDEX_URL
+
+import catalog as shared  # scripts/catalog.py
+from catalog import (
+    ALTERNATE_EXT, BUCKET, CONTACT_EMAIL, FILE_EXT, LOGO, PARQUET_TYPE, PARTITION_EXT,
+    PORTOLAN_SCHEMA, PUBLIC_BASE, REPO, REPO_URL, S3_ENDPOINT, SITE_URL, TABLE_EXT, md_link,
+    multihash, write_json,
+)
+
+DATASET_PREFIX = "sentinel-2"
+CATALOG_PREFIX = "catalog"
+CATALOG_URL = f"{PUBLIC_BASE}/{DATASET_PREFIX}/{CATALOG_PREFIX}"
+CATALOG_ID = "sentinel-2"
+COLLECTION = "sentinel-2-l2a-scenes"
+TITLE = "Sentinel-2 L2A: scene index (linked)"
+THUMB = REPO / "catalog" / "thumbnails" / DATASET_PREFIX / f"{COLLECTION}.png"
+STAC_API = "https://earth-search.aws.element84.com/v1"
+SOURCE_BUCKET = "e84-earth-search-sentinel-data"
+IMAGES = f"https://{SOURCE_BUCKET}.s3.us-west-2.amazonaws.com/{SOURCE_COLLECTION}"
+GLOB = f"s3://{BUCKET}/{DATASET_PREFIX}/index/year=*/scenes.parquet"
+# Earth Search links the notice at sentinel.esa.int, which no longer answers.
+LEGAL_NOTICE = "https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice"
+
+LICENSE_LINK = {"rel": "license", "href": LEGAL_NOTICE, "type": "application/pdf",
+                "title": "Legal notice on the use of Copernicus Sentinel data: free, full and "
+                         "open, with attribution"}
+VIA_LINK = {"rel": "via", "href": "https://registry.opendata.aws/sentinel-2-l2a-cogs/",
+            "type": "text/html",
+            "title": "Sentinel-2 Level-2A COGs on the Registry of Open Data on AWS"}
+CANONICAL_LINK = {"rel": "canonical", "href": f"{STAC_API}/collections/{SOURCE_COLLECTION}",
+                  "type": "application/json",
+                  "title": f"Element 84's Earth Search collection {SOURCE_COLLECTION}"}
+PROVIDERS = [
+    {"name": "European Space Agency (ESA), Copernicus programme",
+     "roles": ["licensor", "producer"],
+     "description": "Operates Sentinel-2 and produces the Level-2A surface reflectance.",
+     "url": "https://sentinels.copernicus.eu/web/sentinel/missions/sentinel-2"},
+    {"name": "Element 84", "roles": ["processor"],
+     "description": f"Reprocessed Collection 1 to Cloud-Optimized GeoTIFFs, catalogues it in "
+                    f"Earth Search and serves it from the bucket {SOURCE_BUCKET}.",
+     "url": "https://element84.com/earth-search/"},
+    {"name": "Geomermaids", "roles": ["processor"],
+     "description": "Builds and hosts the scene index; hosts none of the images.",
+     "url": SITE_URL, "email": CONTACT_EMAIL},
+    {"name": "Amazon Web Services, Open Data", "roles": ["host"],
+     "description": f"Hosts Element 84's bucket {SOURCE_BUCKET} (us-west-2), free to read.",
+     "url": "https://registry.opendata.aws/sentinel-2-l2a-cogs/"},
+]
+COLUMN_DOCS = {
+    "id": "The scene, S2C_T31TFL_20261121T103351_L2A.",
+    "tile": "Its MGRS square, 31TFL or 09TWM (five characters, zone zero-padded).",
+    "datetime": "When it was sensed (UTC).",
+    "cloud_cover": "Percent of the scene under cloud (eo:cloud_cover).",
+    "nodata_percent": "Percent of the square with no image: a square at the edge of a "
+                      "satellite's pass is only partly imaged.",
+    "snow_ice_percent": "Percent snow or ice, from the scene classification.",
+    "vegetation_percent": "Percent vegetation, from the scene classification.",
+    "water_percent": "Percent water, from the scene classification.",
+    "platform": "sentinel-2a, sentinel-2b or sentinel-2c.",
+    "processing_baseline": "ESA's processor version, 05.11.",
+    "lat": "Latitude of the centre of the imaged part (proj:centroid), degrees.",
+    "lon": "Longitude of the centre of the imaged part, degrees.",
+    "west": "West edge of the box around the imaged part, degrees. Across the antimeridian "
+            "(zones 1 and 60), west > east.",
+    "south": "South edge of the box, degrees.",
+    "east": "East edge of the box, degrees.",
+    "north": "North edge of the box, degrees.",
+    "created": "When Earth Search first held the scene (UTC).",
+    "updated": "When Earth Search last changed it (UTC).",
+}
+
+
+def read_index() -> dict:
+    with urllib.request.urlopen(f"{INDEX_URL}/index.json", timeout=60) as r:
+        return json.load(r)
+
+
+def year_url(year: str) -> str:
+    return f"{INDEX_URL}/year={year}/scenes.parquet"
+
+
+def measured(index: dict) -> dict:
+    """Extent and columns from the files' footers: no row is read."""
+    urls = [year_url(y) for y in sorted(index["years"]) if index["years"][y]["rows"]]
+    con = duckdb.connect()
+    con.execute("INSTALL httpfs; LOAD httpfs;")
+    stats = dict((r[0], r[1:]) for r in con.execute(
+        f"SELECT path_in_schema, min(TRY_CAST(stats_min_value AS DOUBLE)), "
+        f"max(TRY_CAST(stats_max_value AS DOUBLE)), min(stats_min_value) "
+        f"FROM parquet_metadata({urls}) "
+        f"WHERE path_in_schema IN ('west', 'south', 'east', 'north', 'datetime') "
+        f"GROUP BY 1").fetchall())
+    first = con.execute("SELECT strftime(CAST(? AS TIMESTAMPTZ) AT TIME ZONE 'UTC', "
+                        "'%Y-%m-%dT%H:%M:%SZ')", [stats["datetime"][2]]).fetchone()[0]
+    cols = [(r[0], r[1]) for r in con.execute(
+        f"DESCRIBE SELECT * FROM read_parquet('{urls[-1]}', hive_partitioning = false)").fetchall()]
+    bbox = [stats["west"][0], stats["south"][0], stats["east"][1], stats["north"][1]]
+    return {"bbox": [round(v, 5) for v in bbox], "first": first, "columns": cols}
+
+
+def utc(ts: str) -> str:
+    """index.json's times (2026-11-30T10:31:08.676Z) to whole seconds."""
+    return ts[:19] + "Z"
+
+
+def build_collection(index: dict, m: dict) -> dict:
+    missing = [c for c, _ in m["columns"] if c not in COLUMN_DOCS]
+    if missing:
+        sys.exit(f"no column doc for {missing}")
+    years = {y: e for y, e in sorted(index["years"].items()) if e["rows"]}
+    assets = {}
+    for y, e in years.items():
+        path = f"{DATASET_PREFIX}/index/year={y}/scenes.parquet"
+        assets[f"data-{y}"] = {
+            "href": f"{PUBLIC_BASE}/{path}", "type": PARQUET_TYPE,
+            "title": f"Scenes sensed in {y}", "roles": ["data"],
+            "description": f"{e['rows']:,} scenes, newest {utc(e['newest'])}.",
+            "file:size": e["bytes"], "file:checksum": "1220" + e["sha256"],
+            "alternate": {"s3": {"href": f"s3://{BUCKET}/{path}",
+                                 "title": f"S3 endpoint {S3_ENDPOINT}, path style"}}}
+    updated = max(utc(e["updated"]) for e in years.values())
+    return {
+        "type": "Collection", "stac_version": "1.1.0",
+        "stac_extensions": [PORTOLAN_SCHEMA, PARTITION_EXT, TABLE_EXT, FILE_EXT, ALTERNATE_EXT],
+        "id": COLLECTION,
+        "title": "Sentinel-2 L2A scenes (Collection 1, worldwide, since 2015)",
+        "description": (
+            f"A scene index of Sentinel-2 Level-2A (Collection 1): {index['scenes']:,} scenes "
+            f"of Element 84's Earth Search collection {SOURCE_COLLECTION}, one Parquet row per "
+            f"scene with its MGRS square, time, cloud cover, scene-classification shares, "
+            f"centre and box, one file per year. Updated daily; the newest scene is "
+            f"{utc(index['newest'])}. Metadata only: the images (a Cloud-Optimized GeoTIFF per "
+            f"band, a true-colour TCI.tif and a preview) stay in the AWS Open Data bucket "
+            f"{SOURCE_BUCKET}, at an address built from the row. A table without geometry: "
+            f"filter on `tile` (rows are sorted by tile, then time) or on the box columns. "
+            f"Earth Search's Collection 1 holds few scenes before 2018 and in 2022: the index "
+            f"has what the API has, counted against it. Credit: {ATTRIBUTION}"),
+        "keywords": ["Sentinel-2", "Level-2A", "L2A", "Copernicus", "satellite imagery",
+                     "scene index", "MGRS", "Earth Search", "Parquet", "worldwide"],
+        "license": "other",
+        "attribution": ATTRIBUTION,
+        "updated": updated,
+        "checked": utc(index["built"]),
+        "providers": PROVIDERS,
+        "extent": {"spatial": {"bbox": [m["bbox"]]},
+                   "temporal": {"interval": [[m["first"], None]]}},
+        "partition:scheme": "hive",
+        "partition:strategy": "attribute",
+        "partition:keys": [{"name": "year", "type": "int64",
+                            "description": "The year the scene was sensed (UTC). One file "
+                                           "per year."}],
+        "partition:file_count": len(years),
+        "partition:glob": GLOB,
+        "table:row_count": index["scenes"],
+        "table:columns": [{"name": n, "type": t, "description": COLUMN_DOCS[n]}
+                          for n, t in m["columns"]],
+        "assets": {
+            **assets,
+            "thumbnail": {"href": "./thumbnail.png", "type": "image/png",
+                          "title": "Scenes per MGRS square", "roles": ["thumbnail"],
+                          "file:size": THUMB.stat().st_size, "file:checksum": multihash(THUMB)},
+        },
+        "links": [
+            {"rel": "root", "href": "../catalog.json", "type": "application/json"},
+            {"rel": "parent", "href": "../catalog.json", "type": "application/json"},
+            md_link("describedby", "./README.md", "Sentinel-2 L2A scenes: README"),
+            md_link("agents", "./AGENTS.md", "Sentinel-2 L2A scenes: agent guide"),
+            LICENSE_LINK, VIA_LINK, CANONICAL_LINK,
+            {"rel": "related", "href": f"{INDEX_URL}/index.json", "type": "application/json",
+             "title": "Build time, rows, sizes and checksums per year"},
+        ],
+    }
+
+
+def build_root(col: dict) -> dict:
+    return {
+        "type": "Catalog", "stac_version": "1.1.0", "stac_extensions": [PORTOLAN_SCHEMA],
+        "id": CATALOG_ID, "title": TITLE,
+        "description": (
+            "Every Sentinel-2 Level-2A scene of Element 84's Earth Search (Collection 1) as a "
+            "Parquet index: one row per scene with its MGRS square, time and cloud cover, one "
+            f"file per year since 2015, updated daily. The images stay in the AWS Open Data "
+            f"bucket {SOURCE_BUCKET}. Credit: {ATTRIBUTION}"),
+        "updated": col["updated"], "checked": col["checked"],
+        "links": [
+            {"rel": "self", "href": f"{CATALOG_URL}/catalog.json", "type": "application/json"},
+            {"rel": "root", "href": "./catalog.json", "type": "application/json"},
+            {"rel": "child", "href": f"./{COLLECTION}/collection.json", "type": "application/json",
+             "title": col["title"]},
+            md_link("describedby", "./README.md", f"{TITLE}: README"),
+            md_link("agents", "./AGENTS.md", f"{TITLE}: agent guide"),
+            {"rel": "icon", "href": "./logo.png", "type": "image/png", "title": "Geomermaids"},
+            LICENSE_LINK, VIA_LINK,
+            {"rel": "vcs", "href": REPO_URL, "type": "text/html", "title": "Source code"},
+            {"rel": "issues", "href": f"{REPO_URL}/issues", "type": "text/html",
+             "title": "Report a problem"},
+        ],
+    }
+
+
+# ---------- markdown ----------
+
+EXAMPLE = (2.3488, 48.8534)   # Paris, square 31UDQ
+
+LICENSE_MD = f"""\
+Copernicus Sentinel data are free, full and open: use, copy, modify and
+redistribute them, for any purpose, with attribution ({LEGAL_NOTICE}).
+Credit for this index and what you derive from the images:
+
+> {ATTRIBUTION}"""
+
+
+def access_md() -> str:
+    x, y = EXAMPLE
+    return f"""\
+The clearest scenes over a point this year:
+
+```sql
+INSTALL httpfs; LOAD httpfs;
+SELECT id, tile, datetime, cloud_cover, nodata_percent
+FROM read_parquet('{year_url('2026')}')
+WHERE west <= {x} AND east >= {x} AND south <= {y} AND north >= {y}
+  AND cloud_cover < 10 AND nodata_percent < 5
+ORDER BY datetime DESC;
+```
+
+One MGRS square over several years (rows are sorted by tile: a filter on
+`tile` reads one or two row groups per file):
+
+```sql
+SELECT year(datetime) AS y, count(*) AS scenes, count(*) FILTER (cloud_cover < 10) AS clear
+FROM read_parquet(['{year_url('2024')}',
+                   '{year_url('2025')}'])
+WHERE tile = '31UDQ'
+GROUP BY y ORDER BY y;
+```
+
+Every year at once through the anonymous S3 endpoint ({S3_ENDPOINT}, path
+style, empty credentials): `read_parquet('{GLOB}', hive_partitioning = true)`.
+
+A scene's images are in its folder, built from the row:
+
+```
+{IMAGES}/
+  <zone, no leading zero>/<band letter>/<square>/<year>/<month, no leading zero>/<id>/
+```
+
+31TFL in November 2026 is `31/T/FL/2026/11/<id>/`: one COG per band
+(`B04.tif` ... at 10, 20 or 60 m), `TCI.tif` (true colour, 10 m) and
+`L2A_PVI.jpg` (a 343 px preview)."""
+
+
+def year_table(index: dict) -> str:
+    rows = "\n".join(f"| {y} | {e['rows']:,} | {e['bytes'] / 1e6:,.1f} MB |"
+                     for y, e in sorted(index["years"].items()) if e["rows"])
+    return "| Year | Scenes | File |\n|---|---|---|\n" + rows
+
+
+def collection_readme(col: dict, index: dict) -> str:
+    schema = "\n".join(f"| `{c['name']}` | `{c['type']}` | {c['description']} |"
+                       for c in col["table:columns"])
+    return f"""\
+# {col['title']}
+
+{col['description']}
+
+| | |
+|---|---|
+| Index | `year=<YYYY>/scenes.parquet`, {col['partition:file_count']} files, {col['table:row_count']:,} rows |
+| Source | {STAC_API}, collection `{SOURCE_COLLECTION}` |
+| Images | {IMAGES}/ |
+
+{year_table(index)}
+
+## Access
+
+{access_md()}
+
+## Columns
+
+| Column | Type | Description |
+|---|---|---|
+{schema}
+
+## Provenance
+
+[sentinel2_index.py]({REPO_URL}/blob/main/scripts/datasets/sentinel2_index.py)
+reads the Earth Search STAC API once a day for the scenes changed since the
+last build and rewrites the years they fall in. Every rebuilt year is counted
+against the API, and the build fails when the newest scene is more than 36
+hours old. Nothing is downloaded or rehosted but the scenes' metadata.
+
+## Dates
+
+`updated` is the newest change the index holds (the latest `updated` of any
+scene); `checked` the last build.
+
+## License
+
+{LICENSE_MD}
+"""
+
+
+def collection_agents(col: dict) -> str:
+    return f"""\
+# {col['title']}: agent guide
+
+A table of scenes, not the images: find the scenes with SQL on the index,
+then read their COGs with GDAL (`/vsicurl/`) or rasterio, a window at a time.
+
+## Access
+
+{access_md()}
+
+## Tips
+
+- One file per year: read only the years you need, never all twelve for a
+  recent question.
+- Filter on `tile` when you know the MGRS square: rows are sorted by it. For
+  a place, the box columns (`west`, `south`, `east`, `north`); a scene across
+  the antimeridian (zones 1 and 60) has west > east.
+- The box is that of the imaged part: a place inside the box of a half-imaged
+  square (`nodata_percent` high) may be in the half without image.
+- Neighbouring squares overlap by about 10 km: a point is often in two or
+  four squares, each a separate scene of the same pass.
+- Earth Search's Collection 1 has few scenes before 2018 and in 2022. Say so
+  rather than read it as cloud or gaps in acquisition.
+- Credit: {ATTRIBUTION}
+"""
+
+
+def root_readme(root: dict, col: dict) -> str:
+    return f"""\
+# {root['title']}
+
+{root['description']}
+
+| Collection | Rows |
+|---|---|
+| [{col['title']}](./{COLLECTION}/README.md) | {col['table:row_count']:,} |
+
+## License
+
+{LICENSE_MD}
+
+## Maintainer
+
+Geomermaids, {CONTACT_EMAIL}. Source and issues: {REPO_URL}.
+"""
+
+
+def root_agents(col: dict) -> str:
+    return f"""\
+# {CATALOG_ID}: agent guide
+
+The Sentinel-2 L2A scene index. One collection: `{COLLECTION}`
+({COLLECTION}/AGENTS.md). Index: {INDEX_URL}/year=<YYYY>/scenes.parquet.
+Images: {IMAGES}/. Credit: {ATTRIBUTION}
+"""
+
+
+# ---------- build ----------
+
+def build(dest: Path) -> dict:
+    if not THUMB.is_file():
+        sys.exit(f"missing {THUMB}: run the thumbnails command")
+    if dest.exists():
+        shutil.rmtree(dest)
+    cdir = dest / COLLECTION
+    index = read_index()
+    col = build_collection(index, measured(index))
+    write_json(cdir / "collection.json", col)
+    shutil.copyfile(THUMB, cdir / "thumbnail.png")
+    (cdir / "README.md").write_text(collection_readme(col, index))
+    (cdir / "AGENTS.md").write_text(collection_agents(col))
+    root = build_root(col)
+    write_json(dest / "catalog.json", root)
+    shutil.copyfile(LOGO, dest / "logo.png")
+    (dest / "README.md").write_text(root_readme(root, col))
+    (dest / "AGENTS.md").write_text(root_agents(col))
+    return col
+
+
+def check(tree: Path) -> int:
+    # The year files are checked by their checksums in index.json; the images
+    # are not ours: no byte pass.
+    return shared.check(tree, *shared.LOCAL_DATA, ignore=shared.LOCAL_GLOB_FINDINGS)
+
+
+def publish(remote: str, *, dry_run: bool) -> None:
+    with tempfile.TemporaryDirectory(prefix="sentinel-2-catalog-") as tmp:
+        tree = Path(tmp) / "catalog"
+        build(tree)
+        if check(tree):
+            sys.exit("catalog failed rashid; not uploading")
+        shared.upload(tree, remote, CATALOG_PREFIX, dry_run=dry_run)
+
+
+# ---------- thumbnail ----------
+
+def thumbnails() -> None:
+    """Scenes per MGRS square in the last full year: each square's box, filled by count."""
+    import datetime as dt
+
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.collections import PatchCollection
+    from matplotlib.colors import LinearSegmentedColormap, Normalize
+    from matplotlib.patches import Rectangle
+
+    from thumbnails import BACKGROUND
+
+    year = dt.date.today().year - 1
+    con = duckdb.connect()
+    con.execute("INSTALL httpfs; LOAD httpfs;")
+    # The square's box is the widest box of its scenes; those across the
+    # antimeridian (west > east) are left out of the picture.
+    rows = con.execute(f"SELECT min(west), min(south), max(east), max(north), count(*) "
+                       f"FROM read_parquet('{year_url(year)}') WHERE east >= west "
+                       f"GROUP BY tile ORDER BY 5").fetchall()
+    top = sorted(r[4] for r in rows)[int(len(rows) * 0.98)]
+    cmap = LinearSegmentedColormap.from_list("scenes", ["#d6e8f0", "#4f8fb0", "#123f5a"])
+    fig = plt.figure(figsize=(6, 4), dpi=100)
+    ax = fig.add_axes((0, 0, 1, 1))
+    fig.patch.set_facecolor(BACKGROUND)
+    ax.set_facecolor(BACKGROUND)
+    pc = PatchCollection([Rectangle((w, s), e - w, n - s) for w, s, e, n, _ in rows],
+                         cmap=cmap, norm=Normalize(0, top), edgecolor="none")
+    pc.set_array([min(r[4], top) for r in rows])
+    ax.add_collection(pc)
+    ax.set_xlim(-180, 180)
+    ax.set_ylim(-60, 84)    # little but Antarctica's coast south of 60 S
+    ax.set_aspect("auto")   # plate carree stretched to 3:2
+    ax.axis("off")
+    THUMB.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(THUMB, dpi=100, facecolor=BACKGROUND)
+    plt.close(fig)
+    print(f"  {len(rows):,} squares of {year} -> {THUMB.relative_to(REPO)}")
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sub = p.add_subparsers(dest="cmd", required=True)
+    b = sub.add_parser("build")
+    b.add_argument("--dest", type=Path, required=True)
+    c = sub.add_parser("check")
+    c.add_argument("tree", type=Path)
+    u = sub.add_parser("publish")
+    u.add_argument("--remote", required=True)
+    u.add_argument("--dry-run", action="store_true")
+    sub.add_parser("thumbnails")
+    a = p.parse_args()
+    if a.cmd == "build":
+        build(a.dest)
+        print(f"wrote {a.dest}/")
+    elif a.cmd == "check":
+        sys.exit(check(a.tree))
+    elif a.cmd == "publish":
+        publish(a.remote, dry_run=a.dry_run)
+    else:
+        thumbnails()
+
+
+if __name__ == "__main__":
+    main()

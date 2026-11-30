@@ -574,7 +574,9 @@ and rewrites the current year's file; every year is counted against the API
 is more than 36 hours old. The host answers a HEAD that carries a Range
 with 200: DuckDB-Wasm reads it by ranges with `reliableHeadRequests: false,
 allowFullHTTPReads: true`.
-Geobox's Sentinel-2 page and its assistant tool read this index. Credit:
+Geobox's Sentinel-2 page and its assistant tool read this index. Its Portolan
+catalog (`sentinel2_catalog.py`, rebuilt by every run) is at
+`sentinel-2/catalog/`, linked from the root. Credit:
 "Contains modified Copernicus Sentinel data, processed by ESA; catalogued and
 hosted by Element 84 (Earth Search)."
 

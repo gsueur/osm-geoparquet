@@ -13,6 +13,8 @@
 # The build fails when a year does not match the API's count, and when the
 # newest scene is more than 36 hours old (the API stopped taking scenes in,
 # or this index stopped following it). The script's selftest runs first.
+# Then the Portolan catalog at sentinel-2/catalog/ (sentinel2_catalog.py),
+# from the published index.
 #
 # Needs the R2 secrets the nightly uses.
 
@@ -122,6 +124,21 @@ jobs:
           live=$(curl -s "$PUBLIC/index/index.json?t=$(date +%s)" | jq -r .built)
           [ "$live" = "$(jq -r .built index/index.json)" ] || { echo "BAD index.json live is of $live"; fail=1; }
           exit $fail
+
+      # After the data, so the catalog never describes files that are not
+      # there; rebuilt every run, so its rows, extent and dates follow the index.
+      - name: Portolan catalog, published
+        if: ${{ !inputs.dry_run }}
+        run: |
+          uv run --project scripts python scripts/datasets/sentinel2_catalog.py publish --remote "$REMOTE"
+          for f in catalog/catalog.json catalog/README.md catalog/AGENTS.md \
+                   catalog/sentinel-2-l2a-scenes/collection.json \
+                   catalog/sentinel-2-l2a-scenes/README.md catalog/sentinel-2-l2a-scenes/AGENTS.md \
+                   catalog/sentinel-2-l2a-scenes/thumbnail.png; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -I "$PUBLIC/$f")
+            [ "$code" = "200" ] || { echo "BAD $f -> $code"; exit 1; }
+            echo "ok  $f"
+          done
 
   notify:
     needs: [sentinel2]
