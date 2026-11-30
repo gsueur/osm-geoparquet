@@ -150,10 +150,18 @@ jobs:
 
       # After the data, so the catalog never describes files that are not
       # there; rebuilt every run, so its rows, extent and dates follow the index.
+      # Built from this run's index.json and year files, not the published
+      # ones the edge may still cache. A dry run builds and validates it, and
+      # uploads nothing.
       - name: Portolan catalog, published
-        if: ${{ !inputs.dry_run }}
         run: |
-          uv run --project scripts python scripts/datasets/sentinel2_catalog.py publish --remote "$REMOTE"
+          if [[ "${{ inputs.dry_run }}" == "true" ]]; then
+            uv run --project scripts python scripts/datasets/sentinel2_catalog.py publish \
+              --remote "$REMOTE" --index-dir index --dry-run
+            exit 0
+          fi
+          uv run --project scripts python scripts/datasets/sentinel2_catalog.py publish \
+            --remote "$REMOTE" --index-dir index
           for f in catalog/catalog.json catalog/README.md catalog/AGENTS.md \
                    catalog/sentinel-2-l2a-scenes/collection.json \
                    catalog/sentinel-2-l2a-scenes/README.md catalog/sentinel-2-l2a-scenes/AGENTS.md \

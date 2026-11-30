@@ -71,10 +71,14 @@ def sha256(path: Path) -> str:
 
 
 def year_urls() -> list[str]:
-    with urllib.request.urlopen(f"{INDEX_URL}/index.json", timeout=60) as r:
+    """The year files with scenes, at URLs carrying their sha256: right after an
+    upload the edge may still serve the previous index.json or file for five
+    minutes, never an older copy of a URL it has not seen."""
+    with urllib.request.urlopen(f"{INDEX_URL}/index.json?t={dt.datetime.now().timestamp():.0f}",
+                                timeout=60) as r:
         index = json.load(r)
-    return [f"{INDEX_URL}/year={y}/scenes.parquet"
-            for y in sorted(index["years"]) if index["years"][y]["rows"]]
+    return [f"{INDEX_URL}/year={y}/scenes.parquet?v={e['sha256'][:16]}"
+            for y, e in sorted(index["years"].items()) if e["rows"]]
 
 
 def connect() -> duckdb.DuckDBPyConnection:
@@ -253,7 +257,8 @@ def check_scenes(con: duckdb.DuckDBPyConnection, url: str) -> None:
     if bad or missing:
         sys.exit(f"scene boxes outside their square ({len(bad)}), first: {bad[:3]}; "
                  f"squares of {url} not in the grid: {missing}")
-    print(f"  every scene box of {url.rsplit('/', 2)[-2]} is within its square", flush=True)
+    print(f"  every scene box of {url.split('?')[0].rsplit('/', 2)[-2]} is within its square",
+          flush=True)
 
 
 def check() -> bool:
