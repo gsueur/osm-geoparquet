@@ -69,6 +69,13 @@ SOURCE_BUCKET = "e84-earth-search-sentinel-data"
 IMAGES = f"https://{SOURCE_BUCKET}.s3.us-west-2.amazonaws.com/{SOURCE_COLLECTION}"
 GLOB = f"s3://{BUCKET}/{DATASET_PREFIX}/index/year=*/scenes.parquet"
 # Earth Search links the notice at sentinel.esa.int, which no longer answers.
+# The full STAC index of the same collection, maintained by Taylor Geospatial.
+FULL_INDEX = "https://source.coop/tge-labs/s2-stac-geoparquet"
+FULL_INDEX_MD = f"""\
+This is a light list of scenes, one file per year, built for the Geobox
+scene picker. For every item with all its STAC properties and assets, use
+Taylor Geospatial's index of the same collection, as stac-geoparquet:
+{FULL_INDEX}."""
 LEGAL_NOTICE = "https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice"
 
 LICENSE_LINK = {"rel": "license", "href": LEGAL_NOTICE, "type": "application/pdf",
@@ -318,6 +325,8 @@ def build_collection(index: dict, m: dict, grid: dict | None) -> dict:
             LICENSE_LINK, VIA_LINK, CANONICAL_LINK,
             {"rel": "related", "href": f"{INDEX_URL}/index.json", "type": "application/json",
              "title": "Build time, rows, sizes and checksums per year"},
+            {"rel": "related", "href": FULL_INDEX, "type": "text/html",
+             "title": "Taylor Geospatial's full STAC index of the same collection (stac-geoparquet)"},
             *g_links,
         ],
     }
@@ -468,6 +477,8 @@ def collection_readme(col: dict, index: dict) -> str:
 {grid_row(col)}
 {year_table(index)}
 
+{FULL_INDEX_MD}
+
 ## Access
 
 {access_md(newest_year(col))}
@@ -503,6 +514,8 @@ def collection_agents(col: dict) -> str:
 
 A table of scenes, not the images: find the scenes with SQL on the index,
 then read their COGs with GDAL (`/vsicurl/`) or rasterio, a window at a time.
+
+{FULL_INDEX_MD}
 
 ## Access
 
