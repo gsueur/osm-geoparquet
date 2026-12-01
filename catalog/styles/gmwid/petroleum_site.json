@@ -1,0 +1,108 @@
+{
+  "version": 8,
+  "name": "Oil and gas sites, Open Infrastructure Map colours",
+  "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+  "sources": {
+    "data": {
+      "type": "vector",
+      "url": "pmtiles://https://parquetry.geomermaids.com/gmwid/latest/petroleum_site.pmtiles",
+      "attribution": "© OpenStreetMap contributors, OGIM (EDF & MethaneSAT)"
+    }
+  },
+  "layers": [
+    {
+      "id": "petroleum_site",
+      "type": "fill",
+      "minzoom": 8,
+      "filter": [
+        "match",
+        [
+          "geometry-type"
+        ],
+        [
+          "Polygon",
+          "MultiPolygon"
+        ],
+        true,
+        false
+      ],
+      "paint": {
+        "fill-opacity": 0.3,
+        "fill-color": "#6B6B6B",
+        "fill-outline-color": "rgba(0, 0, 0, 1)"
+      },
+      "source": "data",
+      "source-layer": "petroleum_site"
+    },
+    {
+      "id": "petroleum_site_point",
+      "type": "circle",
+      "minzoom": 8,
+      "filter": [
+        "match",
+        [
+          "geometry-type"
+        ],
+        [
+          "Point",
+          "MultiPoint"
+        ],
+        true,
+        false
+      ],
+      "paint": {
+        "circle-color": "#6B6B6B",
+        "circle-radius": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          8,
+          1.5,
+          14,
+          5
+        ],
+        "circle-stroke-color": "#666666",
+        "circle-stroke-width": 1
+      },
+      "source": "data",
+      "source-layer": "petroleum_site"
+    },
+    {
+      "id": "petroleum_site_label",
+      "type": "symbol",
+      "minzoom": 12,
+      "layout": {
+        "text-field": [
+          "coalesce",
+          [
+            "get",
+            "name"
+          ],
+          ""
+        ],
+        "text-font": [
+          "Noto Sans Regular"
+        ],
+        "text-size": 11,
+        "text-variable-anchor": [
+          "top"
+        ],
+        "text-radial-offset": 1,
+        "text-max-width": 8,
+        "text-optional": true
+      },
+      "paint": {
+        "text-color": "hsl(0, 0%, 10%)",
+        "text-halo-width": 6,
+        "text-halo-blur": 3,
+        "text-halo-color": "hsla(0, 0%, 98%, 0.9)"
+      },
+      "source": "data",
+      "source-layer": "petroleum_site"
+    }
+  ]
+}

@@ -1,0 +1,181 @@
+{
+  "version": 8,
+  "name": "Telecom cables, Open Infrastructure Map colours",
+  "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+  "sources": {
+    "data": {
+      "type": "vector",
+      "url": "pmtiles://https://parquetry.geomermaids.com/gmwid/latest/telecom_cable.pmtiles",
+      "attribution": "© OpenStreetMap contributors"
+    }
+  },
+  "layers": [
+    {
+      "id": "telecoms_line",
+      "type": "line",
+      "minzoom": 2,
+      "filter": [
+        "all",
+        [
+          "match",
+          [
+            "geometry-type"
+          ],
+          [
+            "LineString",
+            "MultiLineString"
+          ],
+          true,
+          false
+        ],
+        [
+          "all",
+          [
+            "!",
+            [
+              "==",
+              [
+                "coalesce",
+                [
+                  "get",
+                  "lifecycle"
+                ],
+                "active"
+              ],
+              "construction"
+            ]
+          ],
+          [
+            "!",
+            [
+              "match",
+              [
+                "coalesce",
+                [
+                  "get",
+                  "lifecycle"
+                ],
+                "active"
+              ],
+              [
+                "disused",
+                "abandoned"
+              ],
+              true,
+              false
+            ]
+          ]
+        ]
+      ],
+      "paint": {
+        "line-color": "#61637A",
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          3,
+          0.3,
+          11,
+          2
+        ],
+        "line-dasharray": [
+          3,
+          2
+        ]
+      },
+      "source": "data",
+      "source-layer": "telecom_cable"
+    },
+    {
+      "id": "telecoms_line_label",
+      "type": "symbol",
+      "minzoom": 9,
+      "filter": [
+        "all",
+        [
+          "match",
+          [
+            "geometry-type"
+          ],
+          [
+            "LineString",
+            "MultiLineString"
+          ],
+          true,
+          false
+        ],
+        [
+          "all",
+          [
+            "!",
+            [
+              "==",
+              [
+                "coalesce",
+                [
+                  "get",
+                  "lifecycle"
+                ],
+                "active"
+              ],
+              "construction"
+            ]
+          ],
+          [
+            "!",
+            [
+              "match",
+              [
+                "coalesce",
+                [
+                  "get",
+                  "lifecycle"
+                ],
+                "active"
+              ],
+              [
+                "disused",
+                "abandoned"
+              ],
+              true,
+              false
+            ]
+          ]
+        ]
+      ],
+      "layout": {
+        "text-field": [
+          "coalesce",
+          [
+            "get",
+            "name"
+          ],
+          ""
+        ],
+        "text-font": [
+          "Noto Sans Regular"
+        ],
+        "symbol-placement": "line",
+        "symbol-spacing": 400,
+        "text-size": 10,
+        "text-offset": [
+          0,
+          1
+        ],
+        "text-max-angle": 10
+      },
+      "paint": {
+        "text-color": "hsl(0, 0%, 10%)",
+        "text-halo-width": 6,
+        "text-halo-blur": 3,
+        "text-halo-color": "hsla(0, 0%, 98%, 0.9)"
+      },
+      "source": "data",
+      "source-layer": "telecom_cable"
+    }
+  ]
+}

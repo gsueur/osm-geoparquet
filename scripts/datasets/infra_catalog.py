@@ -85,6 +85,10 @@ CATALOG_PREFIX = "catalog"
 CATALOG_URL = f"{PUBLIC_DATA}/{CATALOG_PREFIX}"
 CATALOG_ID = "gmwid"
 THUMBS = REPO / "catalog" / "thumbnails" / "gmwid"
+# One hand-made MapLibre style per layer, and the fonts their labels ask for
+# (Noto Sans Regular).
+STYLES = REPO / "catalog" / "styles" / "gmwid"
+GLYPHS = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf"
 OIM_URL = "https://openinframap.org"
 
 PROVIDERS = [
@@ -466,7 +470,54 @@ def is_type(kind: str) -> list:
     return ["in", ["geometry-type"], ["literal", [kind, f"Multi{kind}"]]]
 
 
+def fields_read(node, out: set | None = None) -> set:
+    """The feature properties a style's expressions read (`get`, `has`)."""
+    out = set() if out is None else out
+    if isinstance(node, list):
+        if len(node) == 2 and node[0] in ("get", "has") and isinstance(node[1], str):
+            out.add(node[1])
+        for child in node:
+            fields_read(child, out)
+    elif isinstance(node, dict):
+        for child in node.values():
+            fields_read(child, out)
+    return out
+
+
 def style(name: str, tiles: dict, title: str) -> dict:
+    """The layer's hand-made style (STYLES/<name>.json: Open Infrastructure
+    Map's rules, colour by voltage or substance, labels), on this build's
+    archive. It is used only if the archive carries what it reads: when the
+    tile ladder had to drop properties, or the file is missing, the layer
+    falls back to flat_style()."""
+    path = STYLES / f"{name}.json"
+    if not path.is_file():
+        print(f"    {name}: no style in {STYLES}, the flat one is written", flush=True)
+        return flat_style(name, tiles, title)
+    drawn = json.loads(path.read_text())
+    layers = drawn["layers"]
+    other = sorted({l.get("source-layer") for l in layers} - {tiles["layer"]}, key=str)
+    missing = sorted(fields_read([[l.get("filter"), l.get("paint"), l.get("layout")]
+                                  for l in layers]) - set(tiles["properties"]))
+    if other or missing:
+        print(f"    {name}: the style reads {other or missing}, not in the archive: "
+              f"the flat one is written", flush=True)
+        return flat_style(name, tiles, title)
+    return {
+        "version": 8,
+        "name": drawn.get("name") or f"{title}, Open Infrastructure Map colours",
+        # Geobox draws a linked layer with this style from the start (its own
+        # colours otherwise, the catalog's style one click away).
+        "metadata": {"geobox:default": True},
+        "glyphs": GLYPHS,
+        "sources": {"data": {"type": "vector",
+                             "url": f"pmtiles://{DATA_URL}/{tiles['file']}",
+                             "attribution": OSM_ATTRIBUTION}},
+        "layers": [{**l, "source": "data"} for l in layers],
+    }
+
+
+def flat_style(name: str, tiles: dict, title: str) -> dict:
     """The layer in Open Infrastructure Map's colour (COLORS): polygons
     filled, lines stroked, points as dots, each drawn from the geometry
     type, since most layers mix them (a substation is an outline or a node).

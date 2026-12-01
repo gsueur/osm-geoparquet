@@ -1,0 +1,180 @@
+{
+  "version": 8,
+  "name": "Telecom locations, Open Infrastructure Map colours",
+  "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+  "sources": {
+    "data": {
+      "type": "vector",
+      "url": "pmtiles://https://parquetry.geomermaids.com/gmwid/latest/telecom_location.pmtiles",
+      "attribution": "© OpenStreetMap contributors"
+    }
+  },
+  "layers": [
+    {
+      "id": "telecoms_location_fill",
+      "type": "fill",
+      "filter": [
+        "match",
+        [
+          "geometry-type"
+        ],
+        [
+          "Polygon",
+          "MultiPolygon"
+        ],
+        true,
+        false
+      ],
+      "paint": {
+        "fill-color": "#7D59AB",
+        "fill-opacity": 0.3,
+        "fill-outline-color": "rgba(0, 0, 0, 1)"
+      },
+      "source": "data",
+      "source-layer": "telecom_location"
+    },
+    {
+      "id": "telecoms_location_point",
+      "type": "circle",
+      "filter": [
+        "match",
+        [
+          "geometry-type"
+        ],
+        [
+          "Point",
+          "MultiPoint"
+        ],
+        true,
+        false
+      ],
+      "paint": {
+        "circle-color": "#7D59AB",
+        "circle-radius": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          6,
+          1,
+          13,
+          3,
+          18,
+          6
+        ],
+        "circle-stroke-color": "#eee",
+        "circle-stroke-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          8,
+          0,
+          12,
+          0.5
+        ],
+        "circle-opacity": [
+          "case",
+          [
+            "==",
+            [
+              "coalesce",
+              [
+                "get",
+                "lifecycle"
+              ],
+              "active"
+            ],
+            "construction"
+          ],
+          0.5,
+          1
+        ]
+      },
+      "source": "data",
+      "source-layer": "telecom_location"
+    },
+    {
+      "id": "telecoms_location_label",
+      "type": "symbol",
+      "minzoom": 11.5,
+      "layout": {
+        "text-field": [
+          "step",
+          [
+            "zoom"
+          ],
+          [
+            "get",
+            "name"
+          ],
+          14,
+          [
+            "case",
+            [
+              "all",
+              [
+                "has",
+                "operator"
+              ],
+              [
+                "has",
+                "name"
+              ]
+            ],
+            [
+              "concat",
+              [
+                "get",
+                "name"
+              ],
+              "\n(",
+              [
+                "get",
+                "operator"
+              ],
+              ")"
+            ],
+            [
+              "has",
+              "operator"
+            ],
+            [
+              "get",
+              "operator"
+            ],
+            [
+              "get",
+              "name"
+            ]
+          ]
+        ],
+        "text-font": [
+          "Noto Sans Regular"
+        ],
+        "text-size": 11,
+        "text-variable-anchor": [
+          "top",
+          "bottom"
+        ],
+        "text-radial-offset": 0.8,
+        "text-max-width": 8,
+        "text-optional": true
+      },
+      "paint": {
+        "text-color": "hsl(0, 0%, 10%)",
+        "text-halo-width": 6,
+        "text-halo-blur": 3,
+        "text-halo-color": "hsla(0, 0%, 98%, 0.9)"
+      },
+      "source": "data",
+      "source-layer": "telecom_location"
+    }
+  ]
+}

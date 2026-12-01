@@ -1,0 +1,480 @@
+{
+  "version": 8,
+  "name": "Pipelines, Open Infrastructure Map colours",
+  "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+  "sources": {
+    "data": {
+      "type": "vector",
+      "url": "pmtiles://https://parquetry.geomermaids.com/gmwid/latest/pipeline.pmtiles",
+      "attribution": "© OpenStreetMap contributors, OGIM (EDF & MethaneSAT)"
+    }
+  },
+  "layers": [
+    {
+      "id": "petroleum_pipeline_case",
+      "type": "line",
+      "minzoom": 7,
+      "filter": [
+        "match",
+        [
+          "geometry-type"
+        ],
+        [
+          "LineString",
+          "MultiLineString"
+        ],
+        true,
+        false
+      ],
+      "paint": {
+        "line-color": "#666666",
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          8,
+          1.5,
+          16,
+          [
+            "case",
+            [
+              "==",
+              [
+                "coalesce",
+                [
+                  "get",
+                  "usage"
+                ],
+                [
+                  "get",
+                  "category"
+                ],
+                ""
+              ],
+              "transmission"
+            ],
+            4,
+            1.5
+          ]
+        ]
+      },
+      "layout": {
+        "line-join": "round",
+        "line-cap": "round"
+      },
+      "source": "data",
+      "source-layer": "pipeline"
+    },
+    {
+      "id": "petroleum_pipeline",
+      "type": "line",
+      "minzoom": 2,
+      "filter": [
+        "match",
+        [
+          "geometry-type"
+        ],
+        [
+          "LineString",
+          "MultiLineString"
+        ],
+        true,
+        false
+      ],
+      "paint": {
+        "line-color": [
+          "match",
+          [
+            "coalesce",
+            [
+              "get",
+              "substance"
+            ],
+            [
+              "get",
+              "type"
+            ],
+            ""
+          ],
+          [
+            "gas",
+            "natural_gas",
+            "cng",
+            "lpg",
+            "lng"
+          ],
+          [
+            "case",
+            [
+              "all",
+              [
+                "==",
+                [
+                  "coalesce",
+                  [
+                    "get",
+                    "usage"
+                  ],
+                  [
+                    "get",
+                    "category"
+                  ],
+                  ""
+                ],
+                "transmission"
+              ],
+              [
+                ">=",
+                [
+                  "to-number",
+                  [
+                    "get",
+                    "diameter"
+                  ],
+                  0
+                ],
+                700
+              ]
+            ],
+            "#8A3976",
+            [
+              "all",
+              [
+                "==",
+                [
+                  "coalesce",
+                  [
+                    "get",
+                    "usage"
+                  ],
+                  [
+                    "get",
+                    "category"
+                  ],
+                  ""
+                ],
+                "transmission"
+              ],
+              [
+                ">=",
+                [
+                  "to-number",
+                  [
+                    "get",
+                    "diameter"
+                  ],
+                  0
+                ],
+                300
+              ]
+            ],
+            "#E65757",
+            [
+              "==",
+              [
+                "coalesce",
+                [
+                  "get",
+                  "usage"
+                ],
+                [
+                  "get",
+                  "category"
+                ],
+                ""
+              ],
+              "transmission"
+            ],
+            "#EA972D",
+            "#BFBC6B"
+          ],
+          "oil",
+          "#6B6B6B",
+          "fuel",
+          "#CC9F83",
+          [
+            "ngl",
+            "y-grade",
+            "hydrocarbons",
+            "condensate",
+            "naphtha"
+          ],
+          "#78CC9E",
+          "hydrogen",
+          "#CC78AB",
+          [
+            "water",
+            "rainwater"
+          ],
+          "#7B7CBA",
+          "hot_water",
+          "#AD4C4C",
+          [
+            "wastewater",
+            "sewage",
+            "waterwaste"
+          ],
+          "#BAA87B",
+          "steam",
+          "#7BBAAC",
+          "oxygen",
+          "#61F4FF",
+          "carbon_dioxide",
+          "#7885CC",
+          "nitrogen",
+          "#5F1385",
+          "beer",
+          "#BA7449",
+          "#BABABA"
+        ],
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          3,
+          1,
+          16,
+          [
+            "case",
+            [
+              "==",
+              [
+                "coalesce",
+                [
+                  "get",
+                  "usage"
+                ],
+                [
+                  "get",
+                  "category"
+                ],
+                ""
+              ],
+              "transmission"
+            ],
+            2,
+            1
+          ]
+        ]
+      },
+      "source": "data",
+      "source-layer": "pipeline"
+    },
+    {
+      "id": "petroleum_pipeline_label",
+      "type": "symbol",
+      "minzoom": 12,
+      "filter": [
+        "match",
+        [
+          "geometry-type"
+        ],
+        [
+          "LineString",
+          "MultiLineString"
+        ],
+        true,
+        false
+      ],
+      "layout": {
+        "text-field": [
+          "concat",
+          [
+            "case",
+            [
+              "has",
+              "name"
+            ],
+            [
+              "get",
+              "name"
+            ],
+            [
+              "coalesce",
+              [
+                "get",
+                "operator"
+              ],
+              ""
+            ]
+          ],
+          [
+            "case",
+            [
+              "all",
+              [
+                "!=",
+                [
+                  "coalesce",
+                  [
+                    "get",
+                    "substance"
+                  ],
+                  ""
+                ],
+                ""
+              ],
+              [
+                "any",
+                [
+                  "has",
+                  "operator"
+                ],
+                [
+                  "has",
+                  "name"
+                ]
+              ]
+            ],
+            [
+              "concat",
+              " (",
+              [
+                "match",
+                [
+                  "coalesce",
+                  [
+                    "get",
+                    "substance"
+                  ],
+                  ""
+                ],
+                [
+                  "gas",
+                  "natural_gas",
+                  "cng",
+                  "lpg",
+                  "lng"
+                ],
+                "Gas",
+                "oil",
+                "Oil",
+                "fuel",
+                "Fuel",
+                [
+                  "ngl",
+                  "y-grade",
+                  "hydrocarbons",
+                  "condensate",
+                  "naphtha"
+                ],
+                "Petroleum intermediate",
+                "hydrogen",
+                "Hydrogen",
+                "carbon_dioxide",
+                "CO₂",
+                "water",
+                "Fresh water",
+                "rainwater",
+                "Rainwater",
+                "hot_water",
+                "Hot water",
+                [
+                  "wastewater",
+                  "sewage",
+                  "waterwaste"
+                ],
+                "Wastewater",
+                "steam",
+                "Steam",
+                [
+                  "coalesce",
+                  [
+                    "get",
+                    "substance"
+                  ],
+                  ""
+                ]
+              ],
+              ")"
+            ],
+            [
+              "match",
+              [
+                "coalesce",
+                [
+                  "get",
+                  "substance"
+                ],
+                ""
+              ],
+              [
+                "gas",
+                "natural_gas",
+                "cng",
+                "lpg",
+                "lng"
+              ],
+              "Gas",
+              "oil",
+              "Oil",
+              "fuel",
+              "Fuel",
+              [
+                "ngl",
+                "y-grade",
+                "hydrocarbons",
+                "condensate",
+                "naphtha"
+              ],
+              "Petroleum intermediate",
+              "hydrogen",
+              "Hydrogen",
+              "carbon_dioxide",
+              "CO₂",
+              "water",
+              "Fresh water",
+              "rainwater",
+              "Rainwater",
+              "hot_water",
+              "Hot water",
+              [
+                "wastewater",
+                "sewage",
+                "waterwaste"
+              ],
+              "Wastewater",
+              "steam",
+              "Steam",
+              [
+                "coalesce",
+                [
+                  "get",
+                  "substance"
+                ],
+                ""
+              ]
+            ]
+          ]
+        ],
+        "text-font": [
+          "Noto Sans Regular"
+        ],
+        "symbol-placement": "line",
+        "symbol-spacing": 400,
+        "text-size": 10,
+        "text-offset": [
+          0,
+          1
+        ],
+        "text-max-angle": 10
+      },
+      "paint": {
+        "text-color": "hsl(0, 0%, 10%)",
+        "text-halo-width": 6,
+        "text-halo-blur": 3,
+        "text-halo-color": "hsla(0, 0%, 98%, 0.9)"
+      },
+      "source": "data",
+      "source-layer": "pipeline"
+    }
+  ]
+}

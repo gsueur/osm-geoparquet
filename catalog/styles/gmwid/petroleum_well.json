@@ -1,0 +1,90 @@
+{
+  "version": 8,
+  "name": "Oil and gas wells, Open Infrastructure Map colours",
+  "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+  "sources": {
+    "data": {
+      "type": "vector",
+      "url": "pmtiles://https://parquetry.geomermaids.com/gmwid/latest/petroleum_well.pmtiles",
+      "attribution": "© OpenStreetMap contributors, OGIM (EDF & MethaneSAT)"
+    }
+  },
+  "layers": [
+    {
+      "id": "petroleum_well",
+      "type": "circle",
+      "minzoom": 10,
+      "filter": [
+        "match",
+        [
+          "geometry-type"
+        ],
+        [
+          "Point",
+          "MultiPoint"
+        ],
+        true,
+        false
+      ],
+      "paint": {
+        "circle-color": "#6B6B6B",
+        "circle-stroke-color": "#666666",
+        "circle-stroke-width": 1,
+        "circle-radius": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          10,
+          1,
+          12,
+          2,
+          14,
+          5
+        ]
+      },
+      "source": "data",
+      "source-layer": "petroleum_well"
+    },
+    {
+      "id": "petroleum_well_label",
+      "type": "symbol",
+      "minzoom": 13,
+      "layout": {
+        "text-field": [
+          "concat",
+          "Well ",
+          [
+            "coalesce",
+            [
+              "get",
+              "name"
+            ],
+            ""
+          ]
+        ],
+        "text-font": [
+          "Noto Sans Regular"
+        ],
+        "text-size": 10,
+        "text-variable-anchor": [
+          "top"
+        ],
+        "text-radial-offset": 0.5,
+        "text-max-width": 8,
+        "text-optional": true
+      },
+      "paint": {
+        "text-color": "hsl(0, 0%, 10%)",
+        "text-halo-width": 6,
+        "text-halo-blur": 3,
+        "text-halo-color": "hsla(0, 0%, 98%, 0.9)"
+      },
+      "source": "data",
+      "source-layer": "petroleum_well"
+    }
+  ]
+}

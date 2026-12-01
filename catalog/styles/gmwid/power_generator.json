@@ -1,0 +1,524 @@
+{
+  "version": 8,
+  "name": "Generators, Open Infrastructure Map colours",
+  "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+  "sources": {
+    "data": {
+      "type": "vector",
+      "url": "pmtiles://https://parquetry.geomermaids.com/gmwid/latest/power_generator.pmtiles",
+      "attribution": "© OpenStreetMap contributors"
+    }
+  },
+  "layers": [
+    {
+      "id": "power_solar_panel",
+      "type": "fill",
+      "minzoom": 13,
+      "filter": [
+        "all",
+        [
+          "match",
+          [
+            "geometry-type"
+          ],
+          [
+            "Polygon",
+            "MultiPolygon"
+          ],
+          true,
+          false
+        ],
+        [
+          "==",
+          [
+            "get",
+            "source"
+          ],
+          "solar"
+        ]
+      ],
+      "paint": {
+        "fill-color": "#726BA9",
+        "fill-outline-color": "rgb(50, 50, 50)"
+      },
+      "source": "data",
+      "source-layer": "power_generator"
+    },
+    {
+      "id": "power_wind_turbine_point",
+      "type": "circle",
+      "minzoom": 9,
+      "filter": [
+        "all",
+        [
+          "match",
+          [
+            "geometry-type"
+          ],
+          [
+            "Point",
+            "MultiPoint"
+          ],
+          true,
+          false
+        ],
+        [
+          "==",
+          [
+            "get",
+            "source"
+          ],
+          "wind"
+        ]
+      ],
+      "paint": {
+        "circle-radius": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          9,
+          0.5,
+          11,
+          0.9,
+          18,
+          5
+        ],
+        "circle-color": "#fff",
+        "circle-stroke-color": "#000",
+        "circle-stroke-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          9,
+          0.3,
+          11,
+          0.6
+        ]
+      },
+      "source": "data",
+      "source-layer": "power_generator"
+    },
+    {
+      "id": "power_generator_point",
+      "type": "circle",
+      "minzoom": 13,
+      "filter": [
+        "all",
+        [
+          "match",
+          [
+            "geometry-type"
+          ],
+          [
+            "Point",
+            "MultiPoint"
+          ],
+          true,
+          false
+        ],
+        [
+          "!",
+          [
+            "==",
+            [
+              "get",
+              "source"
+            ],
+            "wind"
+          ]
+        ]
+      ],
+      "paint": {
+        "circle-radius": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          13,
+          1.5,
+          18,
+          5
+        ],
+        "circle-color": [
+          "match",
+          [
+            "get",
+            "source"
+          ],
+          "solar",
+          "#726BA9",
+          "hsl(30, 20%, 35%)"
+        ],
+        "circle-stroke-color": "#eee",
+        "circle-stroke-width": 0.5
+      },
+      "source": "data",
+      "source-layer": "power_generator"
+    },
+    {
+      "id": "power_wind_turbine_label",
+      "type": "symbol",
+      "minzoom": 11,
+      "filter": [
+        "all",
+        [
+          "match",
+          [
+            "geometry-type"
+          ],
+          [
+            "Point",
+            "MultiPoint"
+          ],
+          true,
+          false
+        ],
+        [
+          "==",
+          [
+            "get",
+            "source"
+          ],
+          "wind"
+        ]
+      ],
+      "layout": {
+        "text-field": [
+          "step",
+          [
+            "zoom"
+          ],
+          "",
+          11,
+          [
+            "coalesce",
+            [
+              "get",
+              "name"
+            ],
+            ""
+          ],
+          14,
+          [
+            "case",
+            [
+              "all",
+              [
+                "!",
+                [
+                  "has",
+                  "name"
+                ]
+              ],
+              [
+                ">",
+                [
+                  "to-number",
+                  [
+                    "coalesce",
+                    [
+                      "get",
+                      "output_mw"
+                    ],
+                    [
+                      "get",
+                      "output_mw_estimated"
+                    ],
+                    0
+                  ]
+                ],
+                0
+              ]
+            ],
+            [
+              "concat",
+              [
+                "case",
+                [
+                  ">",
+                  [
+                    "to-number",
+                    [
+                      "coalesce",
+                      [
+                        "get",
+                        "output_mw"
+                      ],
+                      [
+                        "get",
+                        "output_mw_estimated"
+                      ],
+                      0
+                    ]
+                  ],
+                  1
+                ],
+                [
+                  "concat",
+                  [
+                    "to-number",
+                    [
+                      "coalesce",
+                      [
+                        "get",
+                        "output_mw"
+                      ],
+                      [
+                        "get",
+                        "output_mw_estimated"
+                      ],
+                      0
+                    ]
+                  ],
+                  " MW"
+                ],
+                [
+                  "concat",
+                  [
+                    "round",
+                    [
+                      "*",
+                      [
+                        "to-number",
+                        [
+                          "coalesce",
+                          [
+                            "get",
+                            "output_mw"
+                          ],
+                          [
+                            "get",
+                            "output_mw_estimated"
+                          ],
+                          0
+                        ]
+                      ],
+                      1000
+                    ]
+                  ],
+                  " kW"
+                ]
+              ],
+              [
+                "case",
+                [
+                  "==",
+                  [
+                    "coalesce",
+                    [
+                      "get",
+                      "lifecycle"
+                    ],
+                    "active"
+                  ],
+                  "construction"
+                ],
+                " (under construction) ",
+                [
+                  "match",
+                  [
+                    "coalesce",
+                    [
+                      "get",
+                      "lifecycle"
+                    ],
+                    "active"
+                  ],
+                  [
+                    "disused",
+                    "abandoned"
+                  ],
+                  true,
+                  false
+                ],
+                " (disused) ",
+                ""
+              ]
+            ],
+            [
+              ">",
+              [
+                "to-number",
+                [
+                  "coalesce",
+                  [
+                    "get",
+                    "output_mw"
+                  ],
+                  [
+                    "get",
+                    "output_mw_estimated"
+                  ],
+                  0
+                ]
+              ],
+              0
+            ],
+            [
+              "concat",
+              [
+                "coalesce",
+                [
+                  "get",
+                  "name"
+                ],
+                ""
+              ],
+              " \n",
+              [
+                "case",
+                [
+                  ">",
+                  [
+                    "to-number",
+                    [
+                      "coalesce",
+                      [
+                        "get",
+                        "output_mw"
+                      ],
+                      [
+                        "get",
+                        "output_mw_estimated"
+                      ],
+                      0
+                    ]
+                  ],
+                  1
+                ],
+                [
+                  "concat",
+                  [
+                    "to-number",
+                    [
+                      "coalesce",
+                      [
+                        "get",
+                        "output_mw"
+                      ],
+                      [
+                        "get",
+                        "output_mw_estimated"
+                      ],
+                      0
+                    ]
+                  ],
+                  " MW"
+                ],
+                [
+                  "concat",
+                  [
+                    "round",
+                    [
+                      "*",
+                      [
+                        "to-number",
+                        [
+                          "coalesce",
+                          [
+                            "get",
+                            "output_mw"
+                          ],
+                          [
+                            "get",
+                            "output_mw_estimated"
+                          ],
+                          0
+                        ]
+                      ],
+                      1000
+                    ]
+                  ],
+                  " kW"
+                ]
+              ],
+              "\n",
+              [
+                "case",
+                [
+                  "==",
+                  [
+                    "coalesce",
+                    [
+                      "get",
+                      "lifecycle"
+                    ],
+                    "active"
+                  ],
+                  "construction"
+                ],
+                " (under construction) ",
+                [
+                  "match",
+                  [
+                    "coalesce",
+                    [
+                      "get",
+                      "lifecycle"
+                    ],
+                    "active"
+                  ],
+                  [
+                    "disused",
+                    "abandoned"
+                  ],
+                  true,
+                  false
+                ],
+                " (disused) ",
+                ""
+              ]
+            ],
+            [
+              "coalesce",
+              [
+                "get",
+                "name"
+              ],
+              ""
+            ]
+          ]
+        ],
+        "text-font": [
+          "Noto Sans Regular"
+        ],
+        "text-size": 11,
+        "text-variable-anchor": [
+          "top",
+          "bottom"
+        ],
+        "text-radial-offset": 0.8,
+        "text-max-width": 8,
+        "text-optional": true
+      },
+      "paint": {
+        "text-color": "hsl(0, 0%, 10%)",
+        "text-halo-width": 6,
+        "text-halo-blur": 3,
+        "text-halo-color": "hsla(0, 0%, 98%, 0.9)",
+        "text-opacity": [
+          "step",
+          [
+            "zoom"
+          ],
+          0,
+          12,
+          1
+        ]
+      },
+      "source": "data",
+      "source-layer": "power_generator"
+    }
+  ]
+}

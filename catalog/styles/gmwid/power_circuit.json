@@ -1,0 +1,456 @@
+{
+  "version": 8,
+  "name": "Power circuits, Open Infrastructure Map colours",
+  "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+  "sources": {
+    "data": {
+      "type": "vector",
+      "url": "pmtiles://https://parquetry.geomermaids.com/gmwid/latest/power_circuit.pmtiles",
+      "attribution": "© OpenStreetMap contributors"
+    }
+  },
+  "layers": [
+    {
+      "id": "power_circuit",
+      "type": "line",
+      "filter": [
+        "all",
+        [
+          "match",
+          [
+            "geometry-type"
+          ],
+          [
+            "LineString",
+            "MultiLineString"
+          ],
+          true,
+          false
+        ],
+        [
+          "!",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "lifecycle"
+              ],
+              "active"
+            ],
+            [
+              "disused",
+              "abandoned"
+            ],
+            true,
+            false
+          ]
+        ]
+      ],
+      "paint": {
+        "line-color": [
+          "step",
+          [
+            "to-number",
+            [
+              "coalesce",
+              [
+                "get",
+                "voltage_kv"
+              ],
+              0
+            ]
+          ],
+          "#7A7A85",
+          9.99,
+          "#6E97B8",
+          24.99,
+          "#55B555",
+          51.99,
+          "#B59F10",
+          131.99,
+          "#B55D00",
+          219.99,
+          "#C73030",
+          309.99,
+          "#B54EB2",
+          549.99,
+          "#00C1CF"
+        ],
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          2,
+          0.5,
+          13,
+          2,
+          18,
+          4
+        ],
+        "line-opacity": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          4,
+          [
+            "case",
+            [
+              "==",
+              [
+                "coalesce",
+                [
+                  "get",
+                  "lifecycle"
+                ],
+                "active"
+              ],
+              "construction"
+            ],
+            0.3,
+            0.6
+          ],
+          8,
+          [
+            "case",
+            [
+              "==",
+              [
+                "coalesce",
+                [
+                  "get",
+                  "lifecycle"
+                ],
+                "active"
+              ],
+              "construction"
+            ],
+            0.3,
+            1
+          ]
+        ]
+      },
+      "layout": {
+        "line-join": "round",
+        "line-cap": "round"
+      },
+      "source": "data",
+      "source-layer": "power_circuit"
+    },
+    {
+      "id": "power_circuit_label",
+      "type": "symbol",
+      "minzoom": 10,
+      "filter": [
+        "match",
+        [
+          "geometry-type"
+        ],
+        [
+          "LineString",
+          "MultiLineString"
+        ],
+        true,
+        false
+      ],
+      "layout": {
+        "text-field": [
+          "case",
+          [
+            "all",
+            [
+              "has",
+              "voltage_kv"
+            ],
+            [
+              "!=",
+              [
+                "coalesce",
+                [
+                  "get",
+                  "name"
+                ],
+                ""
+              ],
+              ""
+            ]
+          ],
+          [
+            "concat",
+            [
+              "coalesce",
+              [
+                "get",
+                "name"
+              ],
+              ""
+            ],
+            " (",
+            [
+              "case",
+              [
+                "<",
+                [
+                  "to-number",
+                  [
+                    "coalesce",
+                    [
+                      "get",
+                      "voltage_kv"
+                    ],
+                    0
+                  ]
+                ],
+                1
+              ],
+              [
+                "concat",
+                [
+                  "/",
+                  [
+                    "round",
+                    [
+                      "*",
+                      [
+                        "*",
+                        [
+                          "to-number",
+                          [
+                            "coalesce",
+                            [
+                              "get",
+                              "voltage_kv"
+                            ],
+                            0
+                          ]
+                        ],
+                        1000
+                      ],
+                      1000
+                    ]
+                  ],
+                  1000
+                ],
+                " V"
+              ],
+              [
+                "concat",
+                [
+                  "/",
+                  [
+                    "round",
+                    [
+                      "*",
+                      [
+                        "to-number",
+                        [
+                          "coalesce",
+                          [
+                            "get",
+                            "voltage_kv"
+                          ],
+                          0
+                        ]
+                      ],
+                      1000
+                    ]
+                  ],
+                  1000
+                ],
+                " kV"
+              ]
+            ],
+            ")",
+            [
+              "case",
+              [
+                "==",
+                [
+                  "coalesce",
+                  [
+                    "get",
+                    "lifecycle"
+                  ],
+                  "active"
+                ],
+                "construction"
+              ],
+              " (under construction) ",
+              [
+                "match",
+                [
+                  "coalesce",
+                  [
+                    "get",
+                    "lifecycle"
+                  ],
+                  "active"
+                ],
+                [
+                  "disused",
+                  "abandoned"
+                ],
+                true,
+                false
+              ],
+              " (disused) ",
+              ""
+            ]
+          ],
+          [
+            "has",
+            "voltage_kv"
+          ],
+          [
+            "concat",
+            [
+              "case",
+              [
+                "<",
+                [
+                  "to-number",
+                  [
+                    "coalesce",
+                    [
+                      "get",
+                      "voltage_kv"
+                    ],
+                    0
+                  ]
+                ],
+                1
+              ],
+              [
+                "concat",
+                [
+                  "/",
+                  [
+                    "round",
+                    [
+                      "*",
+                      [
+                        "*",
+                        [
+                          "to-number",
+                          [
+                            "coalesce",
+                            [
+                              "get",
+                              "voltage_kv"
+                            ],
+                            0
+                          ]
+                        ],
+                        1000
+                      ],
+                      1000
+                    ]
+                  ],
+                  1000
+                ],
+                " V"
+              ],
+              [
+                "concat",
+                [
+                  "/",
+                  [
+                    "round",
+                    [
+                      "*",
+                      [
+                        "to-number",
+                        [
+                          "coalesce",
+                          [
+                            "get",
+                            "voltage_kv"
+                          ],
+                          0
+                        ]
+                      ],
+                      1000
+                    ]
+                  ],
+                  1000
+                ],
+                " kV"
+              ]
+            ],
+            [
+              "case",
+              [
+                "==",
+                [
+                  "coalesce",
+                  [
+                    "get",
+                    "lifecycle"
+                  ],
+                  "active"
+                ],
+                "construction"
+              ],
+              " (under construction) ",
+              [
+                "match",
+                [
+                  "coalesce",
+                  [
+                    "get",
+                    "lifecycle"
+                  ],
+                  "active"
+                ],
+                [
+                  "disused",
+                  "abandoned"
+                ],
+                true,
+                false
+              ],
+              " (disused) ",
+              ""
+            ]
+          ],
+          [
+            "coalesce",
+            [
+              "get",
+              "name"
+            ],
+            ""
+          ]
+        ],
+        "text-font": [
+          "Noto Sans Regular"
+        ],
+        "symbol-placement": "line",
+        "symbol-spacing": 400,
+        "text-size": 10,
+        "text-offset": [
+          0,
+          1
+        ],
+        "text-max-angle": 10
+      },
+      "paint": {
+        "text-color": "hsl(0, 0%, 10%)",
+        "text-halo-width": 6,
+        "text-halo-blur": 3,
+        "text-halo-color": "hsla(0, 0%, 98%, 0.9)"
+      },
+      "source": "data",
+      "source-layer": "power_circuit"
+    }
+  ]
+}
