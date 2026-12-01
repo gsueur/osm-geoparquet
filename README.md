@@ -546,45 +546,6 @@ and `gem15-dsm`) and `gem15-tiles.pmtiles`. The COGs stay in Google's public
 bucket `climate-and-sustainability` (CORS open), in WGS 84 / UTM, heights
 above EGM96. No Portolan catalog yet. Credit: "GEM-15, Google, CC BY 4.0."
 
-Sentinel-2 Level-2A has a scene index, built once a day by
-`dataset-sentinel2.yml` (`scripts/datasets/sentinel2_index.py`) at
-`https://parquetry.geomermaids.com/sentinel-2/index/`: one Parquet file per
-year, `year=<YYYY>/scenes.parquet`, one row per scene of Element 84's Earth
-Search collection `sentinel-2-c1-l2a` (about 31 million since 2015, 14,000
-more a day), and `index.json` (rows per year, the newest scene). Columns: the
-scene id, its MGRS `tile`, `datetime`, `cloud_cover`, `nodata_percent` (the
-part of the square with no image), snow, vegetation and water percentages,
-the platform, the centre (`lat`, `lon`) and the box of the imaged part
-(`west`, `south`, `east`, `north`). Rows are sorted by tile then time in row
-groups of 20,000, so a filter on `tile` reads one or two row groups of a year
-(DuckDB-Wasm in a browser, a square over three months: 16 requests, 0.9 MB of
-a 170 MB file):
-
-```sql
-SELECT id, datetime, cloud_cover FROM read_parquet(
-  'https://parquetry.geomermaids.com/sentinel-2/index/year=2026/scenes.parquet')
-WHERE tile = '31TGL' AND cloud_cover < 20 ORDER BY datetime DESC;
-```
-
-No file is copied: a scene's COGs stay in Element 84's bucket on AWS Open
-Data, in a folder that follows from the row (the script's header gives the
-rule). A run asks the API only for the scenes it changed since the last one
-and rewrites the current year's file; every year is counted against the API
-(a year that differs is read again), and a run fails when the newest scene
-is more than 36 hours old. The host answers a HEAD that carries a Range
-with 200: DuckDB-Wasm reads it by ranges with `reliableHeadRequests: false,
-allowFullHTTPReads: true`.
-Geobox's Sentinel-2 page and its assistant tool read this index. The squares
-it holds are at `sentinel-2/grid/` (`sentinel2_grid.py`): `mgrs.parquet`
-(GeoParquet: `mgrs_tile`, `epsg`, the square's exact 109.8 km outline computed
-from its MGRS id in its UTM zone, split at the antimeridian) and
-`mgrs.pmtiles` (layer `mgrs`, property `mgrs_tile`, zoom 1 to 8), rebuilt
-only when a square appears in or leaves the index. Its Portolan catalog
-(`sentinel2_catalog.py`, rebuilt by every run) is at `sentinel-2/catalog/`,
-linked from the root. Credit:
-"Contains modified Copernicus Sentinel data, processed by ESA; catalogued and
-hosted by Element 84 (Earth Search)."
-
 State thematic rasters (`scripts/datasets/rasters.py`, the raster sibling of
 the ArcGIS engine; one profile per state, `ca_rasters.py` and
 `nh_rasters.py`, workflows `dataset-ca-rasters.yml` and
