@@ -506,6 +506,9 @@ def style(name: str, tiles: dict, title: str) -> dict:
     return {
         "version": 8,
         "name": drawn.get("name") or f"{title}, Open Infrastructure Map colours",
+        # Geobox draws a linked layer with this style from the start (its own
+        # colours otherwise, the catalog's style one click away).
+        "metadata": {"geobox:default": True},
         "glyphs": GLYPHS,
         "sources": {"data": {"type": "vector",
                              "url": f"pmtiles://{DATA_URL}/{tiles['file']}",
