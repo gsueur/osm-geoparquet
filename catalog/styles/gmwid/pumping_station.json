@@ -1,0 +1,144 @@
+{
+  "version": 8,
+  "name": "Pumping stations, Open Infrastructure Map colours",
+  "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+  "sources": {
+    "data": {
+      "type": "vector",
+      "url": "pmtiles://https://parquetry.geomermaids.com/gmwid/latest/pumping_station.pmtiles",
+      "attribution": "© OpenStreetMap contributors"
+    }
+  },
+  "layers": [
+    {
+      "id": "water_pumping_station",
+      "type": "fill",
+      "filter": [
+        "match",
+        [
+          "geometry-type"
+        ],
+        [
+          "Polygon",
+          "MultiPolygon"
+        ],
+        true,
+        false
+      ],
+      "paint": {
+        "fill-color": "#7B7CBA",
+        "fill-opacity": 0.3,
+        "fill-outline-color": "rgba(0, 0, 0, 1)"
+      },
+      "source": "data",
+      "source-layer": "pumping_station"
+    },
+    {
+      "id": "water_pumping_station_outline",
+      "type": "line",
+      "minzoom": 10,
+      "filter": [
+        "match",
+        [
+          "geometry-type"
+        ],
+        [
+          "Polygon",
+          "MultiPolygon"
+        ],
+        true,
+        false
+      ],
+      "paint": {
+        "line-color": "rgba(0,0,30,1)",
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          10,
+          0,
+          18,
+          3
+        ]
+      },
+      "source": "data",
+      "source-layer": "pumping_station"
+    },
+    {
+      "id": "water_pumping_station_point",
+      "type": "circle",
+      "filter": [
+        "match",
+        [
+          "geometry-type"
+        ],
+        [
+          "Point",
+          "MultiPoint"
+        ],
+        true,
+        false
+      ],
+      "paint": {
+        "circle-color": "#7B7CBA",
+        "circle-radius": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          4,
+          1,
+          13,
+          4,
+          18,
+          8
+        ],
+        "circle-stroke-color": "rgba(0, 0, 0, 1)",
+        "circle-stroke-width": 1
+      },
+      "source": "data",
+      "source-layer": "pumping_station"
+    },
+    {
+      "id": "water_pumping_station_label",
+      "type": "symbol",
+      "minzoom": 12,
+      "layout": {
+        "text-field": [
+          "coalesce",
+          [
+            "get",
+            "name"
+          ],
+          ""
+        ],
+        "text-font": [
+          "Noto Sans Regular"
+        ],
+        "text-size": 11,
+        "text-variable-anchor": [
+          "top",
+          "bottom"
+        ],
+        "text-radial-offset": 0.8,
+        "text-max-width": 8,
+        "text-optional": true
+      },
+      "paint": {
+        "text-color": "hsl(0, 0%, 10%)",
+        "text-halo-width": 6,
+        "text-halo-blur": 3,
+        "text-halo-color": "hsla(0, 0%, 98%, 0.9)"
+      },
+      "source": "data",
+      "source-layer": "pumping_station"
+    }
+  ]
+}

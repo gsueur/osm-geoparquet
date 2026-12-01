@@ -1,0 +1,113 @@
+{
+  "version": 8,
+  "name": "Switchgear and transformers, Open Infrastructure Map colours",
+  "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+  "sources": {
+    "data": {
+      "type": "vector",
+      "url": "pmtiles://https://parquetry.geomermaids.com/gmwid/latest/power_switchgear.pmtiles",
+      "attribution": "© OpenStreetMap contributors"
+    }
+  },
+  "layers": [
+    {
+      "id": "power_switchgear",
+      "type": "circle",
+      "minzoom": 12,
+      "filter": [
+        "match",
+        [
+          "geometry-type"
+        ],
+        [
+          "Point",
+          "MultiPoint"
+        ],
+        true,
+        false
+      ],
+      "paint": {
+        "circle-color": [
+          "step",
+          [
+            "to-number",
+            [
+              "coalesce",
+              [
+                "get",
+                "voltage_kv"
+              ],
+              0
+            ]
+          ],
+          "#7A7A85",
+          9.99,
+          "#6E97B8",
+          24.99,
+          "#55B555",
+          51.99,
+          "#B59F10",
+          131.99,
+          "#B55D00",
+          219.99,
+          "#C73030",
+          309.99,
+          "#B54EB2",
+          549.99,
+          "#00C1CF"
+        ],
+        "circle-radius": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          12,
+          1.5,
+          18,
+          5
+        ],
+        "circle-stroke-color": "#333",
+        "circle-stroke-width": 0.5
+      },
+      "source": "data",
+      "source-layer": "power_switchgear"
+    },
+    {
+      "id": "power_switchgear_label",
+      "type": "symbol",
+      "minzoom": 15,
+      "layout": {
+        "text-field": [
+          "coalesce",
+          [
+            "get",
+            "name"
+          ],
+          ""
+        ],
+        "text-font": [
+          "Noto Sans Regular"
+        ],
+        "text-size": 11,
+        "text-variable-anchor": [
+          "top",
+          "bottom"
+        ],
+        "text-radial-offset": 0.8,
+        "text-max-width": 8,
+        "text-optional": true
+      },
+      "paint": {
+        "text-color": "hsl(0, 0%, 10%)",
+        "text-halo-width": 6,
+        "text-halo-blur": 3,
+        "text-halo-color": "hsla(0, 0%, 98%, 0.9)"
+      },
+      "source": "data",
+      "source-layer": "power_switchgear"
+    }
+  ]
+}
