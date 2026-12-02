@@ -18,7 +18,12 @@ UA="${3:-osm-geoparquet/1.0 (+https://geoparquet.geomermaids.com/)}"
 get() {  # get URL DEST [extra curl options]
   local url="$1" dest="$2"
   shift 2
-  curl -fL -sS --max-redirs 5 --retry-delay 30 -A "$UA" "$@" -o "$dest" "$url"
+  # A connection that goes silent is a failure: on 2026-12-02 the download
+  # of Asia stalled from the start and held its job for the full four hours,
+  # so neither the next try nor the kept subset was reached. Under 100 kB/s
+  # for two minutes ends the try.
+  curl -fL -sS --max-redirs 5 --retry-delay 30 --connect-timeout 30 \
+    --speed-limit 100000 --speed-time 120 -A "$UA" "$@" -o "$dest" "$url"
 }
 
 # Tries spaced over about 15 minutes (1, 2, 4 and 8 minutes apart): on
