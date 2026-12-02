@@ -255,7 +255,14 @@ jobs:
       - name: Merge the regions
         run: |
           ls -lh "$WORK/subsets"
-          osmium merge "$WORK"/subsets/*.osm.pbf -o "$WORK/planet-infra.osm.pbf" --overwrite
+          # Regions overlap (Russia with Europe and Asia), and a kept subset is
+          # older than a fresh one: an object edited in between is then in two
+          # versions, which osmium export refuses ("Node ID twice in input",
+          # 2026-12-02). Merged as a history file, then the newest version of
+          # each object is kept.
+          osmium merge --with-history "$WORK"/subsets/*.osm.pbf -o "$WORK/merged.osh.pbf" --overwrite
+          osmium time-filter "$WORK/merged.osh.pbf" -o "$WORK/planet-infra.osm.pbf" --overwrite
+          rm -f "$WORK/merged.osh.pbf"
           ls -lh "$WORK/planet-infra.osm.pbf"
           osmium fileinfo -e "$WORK/planet-infra.osm.pbf" | grep -E "Number of (nodes|ways|relations)"
 
