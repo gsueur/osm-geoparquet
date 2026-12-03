@@ -146,6 +146,7 @@ PROFILE = arcgis_catalog.CatalogProfile(
     layers=LAYERS, state="Vermont", catalog_id=CATALOG_ID, title=TITLE, terms=terms,
     theme_about=theme_about, root_description=root_description,
     root_license_md=root_license_md, root_agents_md=root_agents_md,
+    region=[-73.44, 42.72, -71.46, 45.02],
     example=(493_564, 195_776, "EPSG:32145", 2000,
              "within 2 km of the State House in Montpelier (EPSG:32145)"),
     layer_terms=layer_terms)

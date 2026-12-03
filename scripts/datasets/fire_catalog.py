@@ -48,7 +48,7 @@ from datasets.pmtiles import PMTILES_TYPE
 
 import catalog as shared  # scripts/catalog.py
 import filedates
-from extent import lon_intervals, wrapped_bbox
+from extent import US_REGION, lon_intervals, wrapped_bbox
 from catalog import (
     ALTERNATE_EXT,
     BUCKET,
@@ -246,15 +246,17 @@ def connect():
 
 def measure(source: str, date_col: str, rows: int) -> tuple[list[float], list[str | None]]:
     """Spatial extent (antimeridian-aware, scripts/extent.py) and the first
-    and last date, as RFC 3339 strings."""
+    and last date, as RFC 3339 strings. The extent covers the rows inside
+    US_REGION: NIFC's layers carry a few perimeters at 0, 0."""
     if not rows:
         return US_EXTENT, [None, None]
     con = connect()
     src = f"read_parquet('{source}')"
-    y0, y1, d0, d1 = con.execute(f"""SELECT min(bbox.ymin), max(bbox.ymax),
+    y0, y1, d0, d1 = con.execute(f"""SELECT min(bbox.ymin) FILTER (WHERE {US_REGION}),
+        max(bbox.ymax) FILTER (WHERE {US_REGION}),
         strftime(min({date_col})::TIMESTAMP, '%Y-%m-%dT%H:%M:%SZ'),
         strftime(max({date_col})::TIMESTAMP, '%Y-%m-%dT%H:%M:%SZ') FROM {src}""").fetchone()
-    b = wrapped_bbox(lon_intervals(con, src), y0, y1)
+    b = wrapped_bbox(lon_intervals(con, src, US_REGION), y0, y1)
     return ([round(b[0], 6), max(-90.0, round(b[1], 6)), round(b[2], 6),
              min(90.0, round(b[3], 6))], [d0, d1])
 

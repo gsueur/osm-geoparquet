@@ -114,6 +114,7 @@ PROFILE = arcgis_catalog.CatalogProfile(
     layers=LAYERS, state="Oregon", catalog_id=CATALOG_ID, title=TITLE, terms=terms,
     theme_about=theme_about, root_description=root_description,
     root_license_md=root_license_md, root_agents_md=root_agents_md,
+    region=[-124.57, 41.99, -116.46, 46.3],
     example=(657_328, 1_172_354, "EPSG:2992", 6562,
              "within 2 km (6,562 feet) of the State Capitol in Salem (EPSG:2992)"))
 

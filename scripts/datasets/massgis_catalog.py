@@ -62,6 +62,7 @@ from datasets.gaul_catalog import STYLE_TYPE, WEB_MAP_LINKS_EXT
 from datasets.massgis import BUCKET as MASSGIS_BUCKET
 from datasets.massgis import CELLS_LAYER, COLORS, PAGE, THEMES, layers
 from datasets.pmtiles import PMTILES_TYPE
+from extent import lon_intervals, us_region, wrapped_bbox  # scripts/extent.py
 
 DATASET_PREFIX = "massgis"
 PUBLIC_DATA = f"{PUBLIC_BASE}/{DATASET_PREFIX}"
@@ -137,31 +138,91 @@ def data_source(out_dir: Path | None, theme: str, file: str) -> str:
     return str(local) if local and local.is_file() else f"{theme_url(theme)}/{file}"
 
 
-def lonlat_extent(con, entry: dict, source: str | None = None) -> list[float]:
-    """The layer's bbox, from its footer extent in its own CRS, to lon/lat.
-    A bbox stretched by misplaced features (CA's DGS leases: points far off
-    California) has corners outside the projection, which come back
-    infinite: then the extent of the features themselves, each transformed,
-    from `source`."""
+# How far past its state's box a layer's rows may reach before the extent
+# looks at them one by one, and the share of rows that may lie beyond it and
+# still be taken for misplaced features rather than the layer's coverage.
+STATE_SLACK_DEG = 2.0
+STRAY_SHARE = 0.01
+
+
+def lonlat_extent(con, entry: dict, source: str | None = None,
+                  state: list[float] | None = None) -> list[float]:
+    """The layer's bbox in lon/lat. From its footer extent in its own CRS when
+    that stays near `state` (the state's lon/lat box). Otherwise from the rows,
+    each box transformed, so misplaced features do not stretch it: rows outside
+    the US (extent.us_region: a point at 0, 0, a longitude that lost its sign)
+    are left out, and so are rows beyond the state when they are at most
+    STRAY_SHARE of the rest. A layer whose rows mostly lie beyond the state (a
+    national layer a state republishes) keeps its national extent. Sets
+    entry["extent_left_out"] to the number of rows left out."""
+    state = state or STATE_BBOX
+    entry["extent_left_out"] = 0
     if not entry.get("crs"):
-        return STATE_BBOX
+        return state
     x0, y0, x1, y1 = entry["bbox"]
     e = con.execute(f"""SELECT ST_XMin(g), ST_YMin(g), ST_XMax(g), ST_YMax(g) FROM (
         SELECT ST_Transform(ST_MakeEnvelope({x0}, {y0}, {x1}, {y1}), '{entry['crs']}',
                             'OGC:CRS84', always_xy := true) AS g)""").fetchone()
-    if not lonlat_ok(e) and source:
-        e = con.execute(f"""
-            WITH t AS (SELECT ST_Transform(ST_MakeEnvelope(bbox.xmin, bbox.ymin, bbox.xmax,
-                                                           bbox.ymax), '{entry['crs']}',
-                                           'OGC:CRS84', always_xy := true) AS g
-                       FROM read_parquet('{source}')),
-                 b AS (SELECT ST_XMin(g) AS x0, ST_YMin(g) AS y0, ST_XMax(g) AS x1,
-                              ST_YMax(g) AS y1 FROM t)
-            SELECT min(x0), min(y0), max(x1), max(y1) FROM b
-            WHERE isfinite(x0) AND isfinite(y0) AND isfinite(x1) AND isfinite(y1)""").fetchone()
-    if not lonlat_ok(e):
+    if lonlat_ok(e) and near(e, state):
+        return [round(v, 6) for v in e]
+    if not source:
+        if lonlat_ok(e):
+            return [round(v, 6) for v in e]
         raise ValueError(f"{entry.get('name')}: no finite lon/lat extent ({e})")
-    return [round(v, 6) for v in e]
+    # Each geometry in lon/lat, with its box: a polygon across the
+    # antimeridian (Alaska's congressional district) gives a box wider than
+    # 180 degrees, which extent.lon_intervals splits into its parts.
+    con.execute(f"""
+        CREATE OR REPLACE TEMP TABLE extent_rows AS
+        SELECT geometry, {{'xmin': ST_XMin(geometry), 'ymin': ST_YMin(geometry),
+                          'xmax': ST_XMax(geometry), 'ymax': ST_YMax(geometry)}} AS bbox
+        FROM (SELECT ST_Transform(geometry::GEOMETRY, '{entry['crs']}', 'OGC:CRS84',
+                                  always_xy := true) AS geometry
+              FROM read_parquet('{source}') WHERE geometry IS NOT NULL)""")
+    sx0, sy0, sx1, sy1 = state
+    d = STATE_SLACK_DEG
+    finite = ("isfinite(bbox.xmin) AND isfinite(bbox.ymin) AND isfinite(bbox.xmax) "
+              "AND isfinite(bbox.ymax)")
+    in_us = f"{finite} AND {us_region()}"
+    in_state = (f"{in_us} AND bbox.xmin >= {sx0 - d} AND bbox.xmax <= {sx1 + d} "
+                f"AND bbox.ymin >= {sy0 - d} AND bbox.ymax <= {sy1 + d}")
+    total, us, near_state = con.execute(f"""SELECT count(*), count(*) FILTER (WHERE {in_us}),
+        count(*) FILTER (WHERE {in_state}) FROM extent_rows""").fetchone()
+    if near_state and us - near_state <= STRAY_SHARE * us:
+        keep, kept = in_state, near_state
+    elif us:
+        keep, kept = in_us, us
+    else:
+        # Nothing inside the US: a mask around the state, a world layer.
+        # Its extent is its own.
+        keep, kept = finite, total
+    y_lo, y_hi = con.execute(
+        f"SELECT min(bbox.ymin), max(bbox.ymax) FROM extent_rows WHERE {keep}").fetchone()
+    if y_lo is None:
+        raise ValueError(f"{entry.get('name')}: no finite lon/lat extent")
+    entry["extent_left_out"] = total - kept
+    # A part around every longitude (a broken polygon) is no place: left
+    # out of the longitudes.
+    b = wrapped_bbox(lon_intervals(con, "extent_rows", keep, global_parts=False), y_lo, y_hi)
+    return [round(b[0], 6), max(-90.0, round(b[1], 6)), round(b[2], 6),
+            min(90.0, round(b[3], 6))]
+
+
+def near(e, state: list[float]) -> bool:
+    """A lon/lat box within STATE_SLACK_DEG of the state's box."""
+    d = STATE_SLACK_DEG
+    return (e[0] >= state[0] - d and e[1] >= state[1] - d
+            and e[2] <= state[2] + d and e[3] <= state[3] + d)
+
+
+def extent_note(entry: dict) -> str:
+    """The sentence a collection description adds when its extent leaves
+    rows out (lonlat_extent)."""
+    n = entry.get("extent_left_out") or 0
+    if not n:
+        return ""
+    return (f" {n:,} {'row lies' if n == 1 else 'rows lie'} far from the layer's area, "
+            f"most likely misplaced in the source: kept in the file, left out of the extent.")
 
 
 def lonlat_ok(e) -> bool:
@@ -271,7 +332,7 @@ def build_collection(theme: str, entry: dict, extent: list[float],
         f"{short(entry.get('description')) or title}\n\n"
         f"MassGIS's layer, {entry['features']:,} rows, from `{zips[0]}` in its download "
         f"bucket. Columns and values unchanged; {what}, read in place over HTTPS or the "
-        f"anonymous S3 endpoint {S3_ENDPOINT}. Credit: {ATTRIBUTION}.")
+        f"anonymous S3 endpoint {S3_ENDPOINT}. Credit: {ATTRIBUTION}.{extent_note(entry)}")
     assets = {
         "data": {
             "href": f"{PUBLIC_BASE}/{path}",

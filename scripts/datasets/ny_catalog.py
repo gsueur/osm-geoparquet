@@ -125,6 +125,7 @@ PROFILE = arcgis_catalog.CatalogProfile(
     layers=LAYERS, state="New York", catalog_id=CATALOG_ID, title=TITLE, terms=terms,
     theme_about=theme_about, root_description=root_description,
     root_license_md=root_license_md, root_agents_md=root_agents_md,
+    region=[-79.77, 40.49, -71.85, 45.02],
     example=(601_884, 4_722_987, "EPSG:26918", 2000,
              "within 2 km of the State Capitol in Albany (EPSG:26918)"))
 
