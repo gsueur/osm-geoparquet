@@ -178,6 +178,25 @@ def thumbnail_file(p: CatalogProfile, out_dir: Path | None, theme: str, entry: d
 
 # ---------- STAC ----------
 
+def projection_text(projected: list[dict]) -> str:
+    """What the description says of the sources read in another CRS than
+    their own: projected by the server, or here when it ignored the request
+    (arcgis_layers.projection_ignored)."""
+    if not projected:
+        return ""
+    here = [x for x in projected if x.get("projected_here")]
+    server = [x for x in projected if not x.get("projected_here")]
+    parts = []
+    if server:
+        parts.append(f"the server projected {len(server)} of the sources from "
+                     f"{', '.join(sorted({x['projected_from'] for x in server}))}")
+    if here:
+        parts.append(f"{len(here)} of the sources projected here from "
+                     f"{', '.join(sorted({x['projected_from'] for x in here}))}, the server "
+                     f"having ignored the request")
+    return f" ({'; '.join(parts)})"
+
+
 def build_collection(p: CatalogProfile, theme: str, entry: dict, extent: list[float],
                      columns: list[tuple[str, str]], updated: str) -> dict:
     name, title = entry["name"], entry["title"]
@@ -197,11 +216,7 @@ def build_collection(p: CatalogProfile, theme: str, entry: dict, extent: list[fl
         + (f" and {len(src['urls']) - 1} more{fold_text(entry)}" if len(src["urls"]) > 1 else "")
         + f"). Columns and values unchanged; one GeoParquet 2.0 file, 2D geometry in "
         f"{entry['crs']} as published"
-        + (f" (the server projected {len(projected)} of the sources from "
-           f"{', '.join(sorted({x['projected_from'] for x in projected}))}"
-           + (f"; {len(here)} of them projected here, the server having ignored the "
-              f"request" if (here := [x for x in projected if x.get("projected_here")]) else "")
-           + ")" if projected else "")
+        + projection_text(projected)
         + f", with a bbox covering, Hilbert-sorted, and a PMTiles "
         f"archive for web maps, read in place over HTTPS or the anonymous S3 endpoint "
         f"{S3_ENDPOINT}. Credit: {t['attribution']}.{extent_note(entry)}")
