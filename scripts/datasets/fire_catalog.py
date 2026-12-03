@@ -244,21 +244,27 @@ def connect():
     return con
 
 
-def measure(source: str, date_col: str, rows: int) -> tuple[list[float], list[str | None]]:
-    """Spatial extent (antimeridian-aware, scripts/extent.py) and the first
-    and last date, as RFC 3339 strings. The extent covers the rows inside
-    US_REGION: NIFC's layers carry a few perimeters at 0, 0."""
+def measure(source: str, date_col: str,
+            rows: int) -> tuple[list[float], list[str | None], int]:
+    """Spatial extent (antimeridian-aware, scripts/extent.py), the first and
+    last date as RFC 3339 strings, and the rows left out of the extent. The
+    extent covers the rows inside US_REGION: NIFC's layers carry a few
+    perimeters at 0, 0. With no row inside it, the extent is US_EXTENT."""
     if not rows:
-        return US_EXTENT, [None, None]
+        return US_EXTENT, [None, None], 0
     con = connect()
     src = f"read_parquet('{source}')"
-    y0, y1, d0, d1 = con.execute(f"""SELECT min(bbox.ymin) FILTER (WHERE {US_REGION}),
+    y0, y1, d0, d1, outside = con.execute(f"""SELECT min(bbox.ymin) FILTER (WHERE {US_REGION}),
         max(bbox.ymax) FILTER (WHERE {US_REGION}),
         strftime(min({date_col})::TIMESTAMP, '%Y-%m-%dT%H:%M:%SZ'),
-        strftime(max({date_col})::TIMESTAMP, '%Y-%m-%dT%H:%M:%SZ') FROM {src}""").fetchone()
-    b = wrapped_bbox(lon_intervals(con, src, US_REGION), y0, y1)
+        strftime(max({date_col})::TIMESTAMP, '%Y-%m-%dT%H:%M:%SZ'),
+        count(*) FILTER (WHERE NOT ({US_REGION})) FROM {src}""").fetchone()
+    intervals = lon_intervals(con, src, US_REGION) if y0 is not None else []
+    if not intervals:
+        return US_EXTENT, [d0, d1], outside
+    b = wrapped_bbox(intervals, y0, y1)
     return ([round(b[0], 6), max(-90.0, round(b[1], 6)), round(b[2], 6),
-             min(90.0, round(b[3], 6))], [d0, d1])
+             min(90.0, round(b[3], 6))], [d0, d1], outside)
 
 
 def footer(source: str) -> list[tuple[str, str]]:
@@ -429,7 +435,11 @@ def build_collection(name: str, entry: dict, manifest: dict, tiles: dict | None,
         "description": (
             f"{LEADS[name]} {entry['features']:,} "
             + ("perimeters" if spec["kind"] == "perimeter" else "incidents")
-            + f" as of {built}.{empty} Columns as {('MTBS' if group == 'mtbs' else 'WFIGS')} "
+            + f" as of {built}.{empty}"
+            + (f" {n:,} {'row lies' if n == 1 else 'rows lie'} outside the United States (a "
+               "perimeter at 0, 0): kept in the file, left out of the extent."
+               if (n := entry.get("extent_left_out")) else "")
+            + f" Columns as {('MTBS' if group == 'mtbs' else 'WFIGS')} "
             "names them, dates in UTC. Lon/lat geometry with a bbox covering, Hilbert-sorted, as "
             "one GeoParquet 2.0 file read in place over HTTPS or the anonymous S3 endpoint "
             f"{S3_ENDPOINT}" + (", and a PMTiles archive for web maps" if tiles else "")
@@ -710,7 +720,8 @@ def build(out_dir: Path | None, dest: Path, *, updated: str | None = None) -> in
         if not (THUMBS / f"{name}.png").is_file():
             sys.exit(f"missing {THUMBS / name}.png: run the thumbnails command")
         source = data_source(group, out_dir, entry["file"])
-        extent, dates = measure(source, spec["date"], entry["features"])
+        extent, dates, entry["extent_left_out"] = measure(source, spec["date"],
+                                                          entry["features"])
         col = build_collection(name, entry, manifest, tiles, extent, dates, footer(source),
                                updated)
         cdir = dest / name
