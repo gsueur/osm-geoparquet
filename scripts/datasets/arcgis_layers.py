@@ -240,20 +240,30 @@ def ms_iso(ms: int | None) -> str | None:
     return dt.datetime.fromtimestamp(ms / 1000, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def wkid_of(sr: dict) -> int | None:
+    """A spatial reference's id, as a positive integer, aliased (102100 is
+    3857). Anything else (a string, a float) is no id: the CRS strings built
+    from it go into SQL."""
+    for key in ("latestWkid", "wkid"):
+        v = sr.get(key)
+        if isinstance(v, int) and not isinstance(v, bool) and v > 0:
+            return WKID_ALIASES.get(v, v)
+    return None
+
+
 def source_info(p: Profile, src: dict) -> dict:
     """What the service says of one source layer: its CRS, page size, object
     id field, last edits and count."""
     u = url(p, src)
     info = get(u)
     sr = info.get("sourceSpatialReference") or (info.get("extent") or {}).get("spatialReference") or {}
-    wkid = sr.get("latestWkid") or sr.get("wkid")
+    wkid = wkid_of(sr)
     if not wkid:
         # No spatial reference in the layer's description (a few hosted CSV
         # layers): the one its query answers in.
         ext = get(u + "/query", {"where": "1=1", "returnExtentOnly": "true"}, attempts=2)
         sr = (ext.get("extent") or {}).get("spatialReference") or ext.get("spatialReference") or {}
-        wkid = sr.get("latestWkid") or sr.get("wkid")
-    wkid = WKID_ALIASES.get(wkid, wkid)
+        wkid = wkid_of(sr)
     if not wkid and sr.get("wkt") and p.crs:
         # A custom WKT and no id (WA Nearshore's kelp history: Washington
         # South's parameters on an unnamed GRS80 datum): read in the
@@ -291,11 +301,12 @@ def source_info(p: Profile, src: dict) -> dict:
     # source against (projection_ignored).
     ext = info.get("extent") or {}
     ext_sr = ext.get("spatialReference") or {}
-    ext_wkid = ext_sr.get("latestWkid") or ext_sr.get("wkid")
-    ext_wkid = WKID_ALIASES.get(ext_wkid, ext_wkid)
+    ext_wkid = wkid_of(ext_sr)
     box = [ext.get(k) for k in ("xmin", "ymin", "xmax", "ymax")]
-    extent = (box if ext_wkid and all(isinstance(v, (int, float)) and finite(v) for v in box)
-              and box[0] < box[2] and box[1] < box[3] else None)
+    # Equal bounds are a valid extent (one point, a straight line).
+    extent = (box if ext_wkid and all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                                      and finite(v) for v in box)
+              and box[0] <= box[2] and box[1] <= box[3] else None)
     return {
         "url": u, "server": src.get("server") or "", "fold": src["fold"],
         "year": src["year"], "name": info.get("name"),
@@ -604,7 +615,7 @@ def projection_ignored(con, table: str, info: dict, crs: str) -> None:
     A typical feature (the median of the rows' lower-left corners) is read
     both ways, as `crs` and as the layer's own CRS, and each reading taken to
     lon/lat. The layer's extent, as the service states it, is taken to
-    lon/lat too and widened by a fifth. The `crs` reading inside it: the
+    lon/lat too and widened by a fifth (at least 0.05 degree). The `crs` reading inside it: the
     server projected. Only the other one inside: it ignored outSR. Neither (a
     stale extent, a CRS PROJ does not know): reported, kept as read."""
     ext, ext_crs = info.get("extent"), info.get("extent_crs")
@@ -631,7 +642,9 @@ def projection_ignored(con, table: str, info: dict, crs: str) -> None:
     def inside(pt: tuple | None) -> bool:
         if area is None or pt is None:
             return False
-        dx, dy = (area[2] - area[0]) / 5, (area[3] - area[1]) / 5
+        # Widened by a fifth, and by at least 0.05 degree (one point's extent).
+        dx = max((area[2] - area[0]) / 5, 0.05)
+        dy = max((area[3] - area[1]) / 5, 0.05)
         return (area[0] - dx <= pt[0] <= area[2] + dx
                 and area[1] - dy <= pt[1] <= area[3] + dy)
 
