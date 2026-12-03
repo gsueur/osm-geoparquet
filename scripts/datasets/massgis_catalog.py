@@ -151,8 +151,8 @@ def lonlat_extent(con, entry: dict, source: str | None = None,
     that stays near `state` (the state's lon/lat box). Otherwise from the rows,
     each box transformed, so misplaced features do not stretch it: rows outside
     the US (extent.us_region: a point at 0, 0, a longitude that lost its sign)
-    are left out, and so are rows beyond the state when they are at most
-    STRAY_SHARE of the rest. A layer whose rows mostly lie beyond the state (a
+    are left out, and so are rows beyond the state when they number at most
+    STRAY_SHARE of the rows near it. A layer whose rows mostly lie beyond the state (a
     national layer a state republishes) keeps its national extent. Sets
     entry["extent_left_out"] to the number of rows left out."""
     state = state or STATE_BBOX
@@ -188,7 +188,7 @@ def lonlat_extent(con, entry: dict, source: str | None = None,
                 f"AND bbox.ymin >= {sy0 - d} AND bbox.ymax <= {sy1 + d}")
     total, us, near_state = con.execute(f"""SELECT count(*), count(*) FILTER (WHERE {in_us}),
         count(*) FILTER (WHERE {in_state}) FROM extent_rows""").fetchone()
-    if near_state and us - near_state <= STRAY_SHARE * us:
+    if near_state and us - near_state <= STRAY_SHARE * near_state:
         keep, kept = in_state, near_state
     elif us:
         keep, kept = in_us, us
@@ -201,9 +201,12 @@ def lonlat_extent(con, entry: dict, source: str | None = None,
     if y_lo is None:
         raise ValueError(f"{entry.get('name')}: no finite lon/lat extent")
     entry["extent_left_out"] = total - kept
-    # A part around every longitude (a broken polygon) is no place: left
-    # out of the longitudes.
-    b = wrapped_bbox(lon_intervals(con, "extent_rows", keep, global_parts=False), y_lo, y_hi)
+    # Inside the US, a part around every longitude (a broken polygon) is no
+    # place: left out of the longitudes. A layer with nothing inside the US
+    # keeps it (WA's world-minus-state mask covers every longitude).
+    world = keep == finite
+    intervals = lon_intervals(con, "extent_rows", keep, global_parts=world)
+    b = wrapped_bbox(intervals, y_lo, y_hi) if intervals else [-180.0, y_lo, 180.0, y_hi]
     return [round(b[0], 6), max(-90.0, round(b[1], 6)), round(b[2], 6),
             min(90.0, round(b[3], 6))]
 
