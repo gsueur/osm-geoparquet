@@ -198,7 +198,10 @@ def build_collection(p: CatalogProfile, theme: str, entry: dict, extent: list[fl
         + f"). Columns and values unchanged; one GeoParquet 2.0 file, 2D geometry in "
         f"{entry['crs']} as published"
         + (f" (the server projected {len(projected)} of the sources from "
-           f"{', '.join(sorted({x['projected_from'] for x in projected}))})" if projected else "")
+           f"{', '.join(sorted({x['projected_from'] for x in projected}))}"
+           + (f"; {len(here)} of them projected here, the server having ignored the "
+              f"request" if (here := [x for x in projected if x.get("projected_here")]) else "")
+           + ")" if projected else "")
         + f", with a bbox covering, Hilbert-sorted, and a PMTiles "
         f"archive for web maps, read in place over HTTPS or the anonymous S3 endpoint "
         f"{S3_ENDPOINT}. Credit: {t['attribution']}.{extent_note(entry)}")

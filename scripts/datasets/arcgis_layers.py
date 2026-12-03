@@ -287,6 +287,15 @@ def source_info(p: Profile, src: dict) -> dict:
         max_oid = highest_oid(u, oid)
     fields = hashlib.sha256(json.dumps(
         [(f["name"], f["type"]) for f in info.get("fields") or []]).encode()).hexdigest()[:12]
+    # The layer's extent in its own CRS: what load() checks a projected
+    # source against (projection_ignored).
+    ext = info.get("extent") or {}
+    ext_sr = ext.get("spatialReference") or {}
+    ext_wkid = ext_sr.get("latestWkid") or ext_sr.get("wkid")
+    ext_wkid = WKID_ALIASES.get(ext_wkid, ext_wkid)
+    box = [ext.get(k) for k in ("xmin", "ymin", "xmax", "ymax")]
+    extent = (box if ext_wkid and all(isinstance(v, (int, float)) and finite(v) for v in box)
+              and box[0] < box[2] and box[1] < box[3] else None)
     return {
         "url": u, "server": src.get("server") or "", "fold": src["fold"],
         "year": src["year"], "name": info.get("name"),
@@ -298,6 +307,7 @@ def source_info(p: Profile, src: dict) -> dict:
         "data_edited": ms_iso(edits.get("dataLastEditDate") or edits.get("lastEditDate")),
         "schema_edited": ms_iso(edits.get("schemaLastEditDate")),
         "count": count,
+        "extent": extent, "extent_crs": f"EPSG:{ext_wkid}" if extent else None,
         "description": clean(info.get("description")),
         "copyright": clean(info.get("copyrightText")),
     }
@@ -585,6 +595,59 @@ def fetch_source(con, info: dict, work: Path, table: str, target_crs: str | None
     return has_geometry(con, table, info, n)
 
 
+def projection_ignored(con, table: str, info: dict, crs: str) -> None:
+    """A source asked for in `crs` (outSR) that came back in its own CRS:
+    reprojected here, and marked `projected_here`. Oregon's wildland-urban
+    interface (ArcGIS Online, December 2026) answers outSR=2992 with a
+    spatialReference of 2992 and Web Mercator coordinates.
+
+    A typical feature (the median of the rows' lower-left corners) is read
+    both ways, as `crs` and as the layer's own CRS, and each reading taken to
+    lon/lat. The layer's extent, as the service states it, is taken to
+    lon/lat too and widened by a fifth. The `crs` reading inside it: the
+    server projected. Only the other one inside: it ignored outSR. Neither (a
+    stale extent, a CRS PROJ does not know): reported, kept as read."""
+    ext, ext_crs = info.get("extent"), info.get("extent_crs")
+    if not ext or ext_crs == crs:
+        return
+    g = next(c for c, t, *_ in con.execute(f"DESCRIBE {table}").fetchall()
+             if t.startswith("GEOMETRY"))
+    x, y = con.execute(f"""SELECT median(ST_XMin("{g}")), median(ST_YMin("{g}")) FROM {table}
+        WHERE "{g}" IS NOT NULL AND NOT ST_IsEmpty("{g}")""").fetchone()
+    if x is None:
+        return
+
+    def lonlat(geom: str, src: str) -> tuple | None:
+        try:
+            r = con.execute(f"""SELECT ST_XMin(g), ST_YMin(g), ST_XMax(g), ST_YMax(g) FROM (
+                SELECT ST_Transform({geom}, '{src}', 'OGC:CRS84', always_xy := true) AS g)"""
+                            ).fetchone()
+        except duckdb.Error:
+            return None
+        return r if all(v is not None and finite(v) for v in r) else None
+
+    area = lonlat(f"ST_MakeEnvelope({ext[0]}, {ext[1]}, {ext[2]}, {ext[3]})", ext_crs)
+
+    def inside(pt: tuple | None) -> bool:
+        if area is None or pt is None:
+            return False
+        dx, dy = (area[2] - area[0]) / 5, (area[3] - area[1]) / 5
+        return (area[0] - dx <= pt[0] <= area[2] + dx
+                and area[1] - dy <= pt[1] <= area[3] + dy)
+
+    if inside(lonlat(f"ST_Point({x}, {y})", crs)):
+        return
+    if not inside(lonlat(f"ST_Point({x}, {y})", ext_crs)):
+        print(f"    {info['url']}: a typical feature at {x:.6g}, {y:.6g} fits the layer's "
+              f"extent neither in {crs} nor in {ext_crs}; kept as read", flush=True)
+        return
+    print(f"    {info['url']}: the server ignored outSR {crs} and answered in {ext_crs}: "
+          f"projected here", flush=True)
+    con.execute(f"""UPDATE {table} SET "{g}" = ST_Transform("{g}", '{ext_crs}', '{crs}',
+                                                           always_xy := true)""")
+    info["projected_here"] = True
+
+
 def has_geometry(con, table: str, info: dict, n: int) -> int:
     """n, once `table` is known to have a geometry column: a service that
     returns every feature without its geometry (the California Water Boards'
@@ -689,6 +752,9 @@ def load(p: Profile, con, sources: list[dict], work: Path,
     ).fetchall() if t in tables]
     if not present:
         sys.exit("every source is empty")
+    for s, t in zip(sources, tables):
+        if t in present and s.get("projected_from"):
+            projection_ignored(con, t, s, crs)
     if keep:
         for t in present:
             narrow(con, t, keep, set(names.values()))
@@ -759,7 +825,7 @@ def build_layer(p: Profile, con, r: dict, info: dict, work: Path, out: Path,
          "source": {k: v for k, v in info.items() if k != "sources"} | {
              "urls": [s["url"] for s in info["sources"]],
              "sources": [{k: s[k] for k in ("url", "name", "year", "fold", "data_edited",
-                                            "count", "projected_from") if k in s}
+                                            "count", "projected_from", "projected_here") if k in s}
                          for s in info["sources"]]},
          "pmtiles": tiles, "thumbnail": thumb,
          "built": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
