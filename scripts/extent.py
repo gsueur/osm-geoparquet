@@ -25,6 +25,23 @@ GAP_DEG = 1.0      # intervals closer than this merge into one
 WIDE_DEG = 180.0   # a row box wider than this is split into parts
 
 
+def us_region(x0: str = "bbox.xmin", y0: str = "bbox.ymin",
+              x1: str = "bbox.xmax", y1: str = "bbox.ymax") -> str:
+    """SQL condition: a lon/lat box where US data can be. South of 72 N, and
+    west of 60 W north of 17 N (the 50 states, Puerto Rico, the Virgin
+    Islands), or west of 160 W north of 15 S (American Samoa, the Aleutians),
+    or east of 130 E north of 12 N (Guam, the Northern Marianas, the western
+    Aleutians). A box wider than WIDE_DEG crosses the antimeridian and is
+    kept. A row elsewhere (a point at 0, 0, a longitude that lost its sign)
+    is a mistake in the source: the file keeps it, the extent does not."""
+    return (f"{y1} <= 72 AND ({x1} - {x0} > {WIDE_DEG} "
+            f"OR ({x1} <= -60 AND {y0} >= 17) OR ({x1} <= -160 AND {y0} >= -15) "
+            f"OR ({x0} >= 130 AND {y0} >= 12))")
+
+
+US_REGION = us_region()
+
+
 def intervals_sql(src: str, where: str = "", global_parts: bool = True) -> str:
     """SQL giving (x0, x1) for every row of `src` (a FROM clause item with
     `bbox` and `geometry` columns), and for every part of a row whose box

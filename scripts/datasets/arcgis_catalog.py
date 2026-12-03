@@ -59,7 +59,7 @@ from catalog import (
 from datasets import arcgis_layers
 from datasets.gaul import GROUP_BYTES
 from datasets.gaul_catalog import STYLE_TYPE, WEB_MAP_LINKS_EXT
-from datasets.massgis_catalog import PROJ_EXT, footer, lonlat_extent, short, style
+from datasets.massgis_catalog import PROJ_EXT, extent_note, footer, lonlat_extent, short, style
 from datasets.pmtiles import PMTILES_TYPE
 
 CATALOG_PREFIX = "catalog"
@@ -86,6 +86,9 @@ class CatalogProfile:
     # the terms dict, or None for the theme's. Its `spdx` is the collection's
     # `license` ("other" without one).
     layer_terms: Callable[[str, str], dict | None] | None = None
+    # The state's lon/lat box [west, south, east, north]: a layer's extent
+    # leaves out the few rows far beyond it (massgis_catalog.lonlat_extent).
+    region: list[float] | None = None
 
     @property
     def name(self) -> str:
@@ -198,7 +201,7 @@ def build_collection(p: CatalogProfile, theme: str, entry: dict, extent: list[fl
            f"{', '.join(sorted({x['projected_from'] for x in projected}))})" if projected else "")
         + f", with a bbox covering, Hilbert-sorted, and a PMTiles "
         f"archive for web maps, read in place over HTTPS or the anonymous S3 endpoint "
-        f"{S3_ENDPOINT}. Credit: {t['attribution']}.")
+        f"{S3_ENDPOINT}. Credit: {t['attribution']}.{extent_note(entry)}")
     assets = {
         "data": {
             "href": f"{PUBLIC_BASE}/{path}",
@@ -565,7 +568,7 @@ def build(p: CatalogProfile, out_dir: Path | None, dest: Path, *, updated: str |
         collections = []
         for entry in sorted(manifest["files"], key=lambda e: order.get(e["name"], 1 << 20)):
             source = data_source(p, out_dir, theme, entry["file"])
-            col = build_collection(p, theme, entry, lonlat_extent(con, entry, source),
+            col = build_collection(p, theme, entry, lonlat_extent(con, entry, source, p.region),
                                    footer(con, source), updated)
             cdir = tdir / entry["name"]
             cdir.mkdir(parents=True)

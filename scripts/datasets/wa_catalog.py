@@ -116,6 +116,7 @@ PROFILE = arcgis_catalog.CatalogProfile(
     layers=LAYERS, state="Washington", catalog_id=CATALOG_ID, title=TITLE, terms=terms,
     theme_about=theme_about, root_description=root_description,
     root_license_md=root_license_md, root_agents_md=root_agents_md,
+    region=[-124.85, 45.54, -116.91, 49.01],
     example=(1_040_935, 630_014, "EPSG:2927", 6562,
              "within 2 km (6,562 US survey feet) of the State Capitol in Olympia (EPSG:2927)"))
 

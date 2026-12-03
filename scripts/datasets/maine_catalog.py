@@ -170,6 +170,7 @@ PROFILE = arcgis_catalog.CatalogProfile(
     layers=LAYERS, state="Maine", catalog_id=CATALOG_ID, title=TITLE, terms=terms,
     theme_about=theme_about, root_description=root_description,
     root_license_md=root_license_md, root_agents_md=root_agents_md,
+    region=[-71.09, 42.97, -66.94, 47.46],
     example=(437_652, 4_906_290, "EPSG:26919", 2000,
              "within 2 km of the State House in Augusta, in metres (EPSG:26919)"))
 

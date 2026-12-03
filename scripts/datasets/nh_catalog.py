@@ -115,6 +115,7 @@ PROFILE = arcgis_catalog.CatalogProfile(
     layers=LAYERS, state="New Hampshire", catalog_id=CATALOG_ID, title=TITLE, terms=terms,
     theme_about=theme_about, root_description=root_description,
     root_license_md=root_license_md, root_agents_md=root_agents_md,
+    region=[-72.56, 42.69, -70.6, 45.31],
     example=(1_018_669, 257_660, "EPSG:3437", 6562,
              "within 2 km (6,562 US survey feet) of the State House in Concord (EPSG:3437)"))
 
