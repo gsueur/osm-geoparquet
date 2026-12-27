@@ -146,17 +146,20 @@ Reading the answer:
   the campsites on it.
 - **Getting picked up:** the closest `parking` row by mile, before or after the
   last night. Give its name, its distance along the trail and its lat, lon.
+  That walk counts in the last day's miles. When the last night is near the end
+  of the range of miles, widen the range first: the closest one may be past it.
   `spaces` is the number of parking spaces recorded (0 or empty: not known).
 - **`trail_offset_m`** is a straight line to the trail, not the walk. Above
-  about 500, the place is down a side trail and its mile can be wrong by a mile
-  or two, because the closest point of the trail may not be the junction (Upper
-  Goose Pond Cabin, for example): leave it out, or say so.
+  about 500, the data does not say how to walk there nor where the path leaves
+  the trail, so its mile can be wrong by a mile or two (Upper Goose Pond Cabin,
+  for example): leave it out, or say that the access is to be checked.
 - **Not every row of `shelters` is open to anyone who walks in.** Leave out
   "GMC Caretaker Hut Shelter" (Stratton Mountain), named as a caretaker's
   hut. The 8 with `status` 'Additional Shelter' are the huts of the White
   Mountains: tell the hiker to check booking and price with the operator.
-- **Limits to state:** distances are flat (no climbs), about 1.5% short of the
-  official ones, and leave out the walk to the shelter. The facilities come
+- **Limits to state:** distances are flat (no climbs) and leave out the walk to
+  the shelter. The whole route is about 1.5% shorter than the official length;
+  the gap on one day's walk is not known. The facilities come
   from surveys made mostly in 2015-2017. The data does not say whether a
   shelter, a campsite, a road or a parking area is open, in winter for
   instance, nor which need a reservation or a permit: send the hiker to the
