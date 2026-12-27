@@ -1,0 +1,107 @@
+# Rebuild the index of every dataset (scripts/catalog_index.py) and publish it
+# to parquetry:parquetry/index/.
+#
+# Runs after every workflow that publishes a catalog, once a day in case one
+# was missed, and on demand. The build reads the published catalogs only: a
+# page that does not answer, or a drop in the number of datasets, stops it and
+# leaves the published index as it is. `allow_drop` is for datasets removed on
+# purpose.
+
+name: catalog-index
+
+on:
+  workflow_run:
+    # GitHub takes no pattern here. catalog.yml fails when one is missing.
+    workflows:
+      - dataset-acs
+      - dataset-appalachian-trail
+      - dataset-blocks
+      - dataset-ca
+      - dataset-ca-rasters
+      - dataset-census
+      - dataset-clc
+      - dataset-copernicus-dem
+      - dataset-fire
+      - dataset-gaul
+      - dataset-gazetteer
+      - dataset-gem15
+      - dataset-geoconnex
+      - dataset-gmwid
+      - dataset-lodes
+      - dataset-maine
+      - dataset-massgis
+      - dataset-nad
+      - dataset-natural-earth
+      - dataset-nfhl
+      - dataset-nh
+      - dataset-nh-rasters
+      - dataset-nri
+      - dataset-ny
+      - dataset-or
+      - dataset-padus
+      - dataset-schools
+      - dataset-sentinel2
+      - dataset-structures
+      - dataset-usgs-rasters
+      - dataset-vt
+      - dataset-wa
+      - dataset-wetlands
+      - dataset-worldpop
+      - nightly
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: "40 13 * * *"
+  workflow_dispatch:
+    inputs:
+      allow_drop:
+        description: Datasets were removed on purpose
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Several publishes at once: one build runs, one waits, the others are dropped.
+concurrency:
+  group: catalog-index
+  cancel-in-progress: false
+
+env:
+  RCLONE_CONFIG: /dev/null
+  RCLONE_CONFIG_PARQUETRY_TYPE: s3
+  RCLONE_CONFIG_PARQUETRY_PROVIDER: Cloudflare
+  RCLONE_CONFIG_PARQUETRY_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+  RCLONE_CONFIG_PARQUETRY_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+  RCLONE_CONFIG_PARQUETRY_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+  RCLONE_CONFIG_PARQUETRY_ACL: private
+  RCLONE_CONFIG_PARQUETRY_NO_CHECK_BUCKET: "true"
+
+jobs:
+  index:
+    # After a failed run too: several workflows publish what they could, then
+    # fail to report the rest.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      !contains(fromJSON('["cancelled", "skipped"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.1.0
+      - name: Python deps
+        run: uv sync --project scripts
+
+      - name: rclone
+        run: |
+          curl -fsSL --retry 3 https://rclone.org/install.sh | sudo bash >/dev/null
+          rclone version | sed -n 1p
+
+      - name: Build from the published catalogs
+        env:
+          DROP: ${{ inputs.allow_drop && '--allow-drop' || '' }}
+        run: uv run --project scripts python scripts/catalog_index.py build --dest out/index $DROP
+
+      - name: Upload
+        run: uv run --project scripts python scripts/catalog_index.py upload out/index

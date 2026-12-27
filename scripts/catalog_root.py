@@ -155,6 +155,11 @@ EXTERNAL = [
 ]
 
 
+# One row per dataset of the catalogs above, rebuilt after every publish
+# (scripts/catalog_index.py).
+INDEX_URL = f"{PUBLIC_BASE}/index"
+
+
 def child_url(prefix: str) -> str:
     return f"{PUBLIC_BASE}/{prefix}/catalog/catalog.json"
 
@@ -210,6 +215,10 @@ def build_root(children: list[dict], updated: str) -> dict:
                "title": c["title"]} for c in children),
             md_link("describedby", "./README.md", f"{TITLE}: README"),
             md_link("agents", "./AGENTS.md", f"{TITLE}: agent guide"),
+            {"rel": "index", "href": f"{INDEX_URL}/datasets.parquet",
+             "type": "application/vnd.apache.parquet", "title": "Every dataset, one row each"},
+            {"rel": "index", "href": f"{INDEX_URL}/datasets.json", "type": "application/json",
+             "title": "Every dataset, with the files of the split ones"},
             {"rel": "icon", "href": "./logo.png", "type": "image/png", "title": "Geomermaids"},
             # One licence per dataset: the README lists them.
             {"rel": "license", "href": "./README.md", "type": "text/markdown",
@@ -235,6 +244,12 @@ def root_readme(root: dict, children: list[dict]) -> str:
 | Catalog | What it holds | Licence | Page |
 |---|---|---|---|
 {rows}
+
+## Find a dataset
+
+[datasets.parquet]({INDEX_URL}/datasets.parquet) lists every dataset of the
+Geomermaids catalogs, one row each, with what it is, the place it covers, its
+columns, its file and its guide ([how to search it]({INDEX_URL}/README.md)).
 
 ## Access
 
@@ -271,6 +286,21 @@ children are their publishers' own STAC catalogs, read through the guides
 named below. Read the child's AGENTS.md before
 querying it: layouts differ (one file per region, per country, per county or
 per layer).
+
+## Find a dataset
+
+Search the index before walking the catalogs: one row per dataset, with its
+place, subject, columns, file and guide.
+
+```sql
+SELECT ref, title, covers, file, guide
+FROM '{INDEX_URL}/datasets.parquet'
+WHERE concat_ws(' ', title, about, covers, array_to_string(keywords, ' ')) ILIKE '%wetlands%';
+```
+
+A dataset split by county, state or country has its files in
+{INDEX_URL}/parts.parquet (`ref`, `place`, `file`). Then read the dataset's
+`guide`. Overture Maps and NAIP are not in the index.
 
 ## Catalogs
 
