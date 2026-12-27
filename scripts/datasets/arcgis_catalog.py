@@ -214,7 +214,8 @@ def build_collection(p: CatalogProfile, theme: str, entry: dict, extent: list[fl
         f"{server['publisher'][0].upper()}{server['publisher'][1:]}'s layer, "
         f"{entry['features']:,} rows, read from its {server['kind']} ({first_url}"
         + (f" and {len(src['urls']) - 1} more{fold_text(entry)}" if len(src["urls"]) > 1 else "")
-        + f"). Columns and values unchanged; one GeoParquet 2.0 file, 2D geometry in "
+        + f"). {entry.get('changes') or 'Columns and values unchanged'}; one GeoParquet 2.0 "
+        f"file, 2D geometry in "
         f"{entry['crs']} as published"
         + projection_text(projected)
         + f", with a bbox covering, Hilbert-sorted, and a PMTiles "
