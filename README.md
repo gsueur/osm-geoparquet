@@ -501,20 +501,24 @@ collections say so. Portolan catalog at
 The Appalachian National Scenic Trail (`scripts/datasets/appalachian_trail.py`,
 workflow `dataset-appalachian-trail.yml`, checked weekly) sits under
 `https://parquetry.geomermaids.com/appalachian-trail/<theme>/`: one GeoParquet
-file and one PMTiles archive per layer of the park's interactive web map, 12
-files in 3 themes (the centerline, side trails, trail club sections and the
-500-foot buffer; shelters, campsites, privies, parking, vistas and bridges;
-the land tracts the trail is managed through), read from the National Park
-Service's ArcGIS services the same way as the states' layers, and
-`trail/route`, computed here: the centerline's segments joined (they break
-in 35 places, by up to 3.8 m), ordered and drawn from Springer Mountain to
-Katahdin, with `mile_from` and `mile_to`. Each facility gets `trail_mile`
-and `trail_offset_m`, for distances along the trail. Every layer is
-in NAD83 (EPSG:4269). `appalachian_trail_layers.csv` lists the published
-layers. Left out: the web map's National Wilderness Preservation System
-layer (national, another publisher) and the treadway layer the web map does
-not show. Credit the National Park Service, Appalachian National Scenic
-Trail, and the Appalachian Trail Conservancy. Portolan catalog at
+file and one PMTiles archive per layer, 14 files in 4 themes. From the park's
+interactive web map, read from the National Park Service's ArcGIS services
+the same way as the states' layers: the centerline, side trails, trail club
+sections and the 500-foot buffer; shelters, campsites, privies, parking,
+vistas and bridges; the land tracts the trail is managed through. From the
+Appalachian Trail Conservancy's public map: the A.T. Communities and the
+Conservancy's half-mile points (`trail/half_mile_points`, the official A.T.
+mileage; credit the Conservancy). Computed here, `trail/route`: the
+centerline's segments joined (they break in 35 places, by up to 3.8 m),
+ordered and drawn from Springer Mountain to Katahdin and cut at the
+half-mile points, with `mile_from` and `mile_to` in official A.T. miles;
+each facility gets `trail_mile` and `trail_offset_m`, for distances along
+the trail. Every layer is in NAD83 (EPSG:4269).
+`appalachian_trail_layers.csv` lists the published layers. Left out: the web
+map's National Wilderness Preservation System layer (national, another
+publisher) and the treadway layer the web map does not show. Credit the
+National Park Service, Appalachian National Scenic Trail, and the
+Appalachian Trail Conservancy. Portolan catalog at
 `https://parquetry.geomermaids.com/appalachian-trail/catalog/catalog.json`
 (`scripts/datasets/appalachian_trail_catalog.py`), one sub-catalog per theme.
 
