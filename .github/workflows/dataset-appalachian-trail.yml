@@ -129,7 +129,7 @@ jobs:
           set +e
           fail=0
           for f in index.json _source.json _files/appalachian-trail.json trail/_manifest.json \
-                   trail/ATTRIBUTION.txt trail/centerline.parquet trail/centerline.pmtiles \
+                   trail/ATTRIBUTION.txt trail/centerline.parquet trail/centerline.pmtiles trail/route.parquet \
                    facilities/shelters.parquet lands/management_areas.parquet; do
             code=$(curl -s -o /dev/null -w '%{http_code}' -I "$PUBLIC/$f")
             [ "$code" = "200" ] || { echo "BAD $f -> $code"; fail=1; continue; }
@@ -147,6 +147,7 @@ jobs:
           for f in catalog/catalog.json catalog/trail/catalog.json \
                    catalog/trail/centerline/collection.json \
                    catalog/trail/centerline/styles/default.json \
+                   catalog/trail/route/collection.json \
                    catalog/facilities/shelters/collection.json \
                    catalog/lands/management_areas/collection.json; do
             code=$(curl -s -o /dev/null -w '%{http_code}' -I "$PUBLIC/$f")

@@ -158,6 +158,13 @@ class Profile:
     broken: dict[str, str] = field(default_factory=dict)
     # Layer id -> the publisher's columns left out of the file.
     drop_columns: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    # Layer id -> a step run on the loaded rows (the `src` table, `bbox`
+    # included) before they are written: derive(con, out) changes them and
+    # returns what the manifest entry says of it: `changes` (the sentence
+    # replacing "Columns and values unchanged"), optionally `description`
+    # (replacing the publisher's) and `columns_added`. For layers computed
+    # from the publisher's (the Appalachian Trail's route and trail miles).
+    derive: dict[str, Callable] = field(default_factory=dict)
     # Threads reading one large layer, each a range of its object ids (a
     # server's `workers` overrides it: 1 for a fragile one).
     page_workers: int = 4
@@ -808,6 +815,7 @@ def build_layer(p: Profile, con, r: dict, info: dict, work: Path, out: Path,
     folder = out / r["theme"]
     folder.mkdir(parents=True, exist_ok=True)
     crs, dropped = load(p, con, info["sources"], work, p.fold_keep.get(r["id"]), p.join_on.get(r["id"]))
+    derived = p.derive[r["id"]](con, out) if r["id"] in p.derive else {}
     have = {c for (c,) in con.execute("SELECT column_name FROM (DESCRIBE src)").fetchall()}
     left_out = [c for c in p.drop_columns.get(r["id"], ()) if c in have]
     for c in left_out:
@@ -828,7 +836,9 @@ def build_layer(p: Profile, con, r: dict, info: dict, work: Path, out: Path,
     folds = {c: [s["fold"][c] for s in info["sources"]] for c in first["fold"]}
     names = first.get("fold_names") or {c: c for c in folds}
     e = {"name": r["id"], "theme": r["theme"], "title": r["title"], "server": r["server"],
-         "description": first["description"], "copyright": first["copyright"],
+         "description": derived.get("description") or first["description"],
+         "copyright": first["copyright"],
+         **{k: derived[k] for k in ("changes", "columns_added") if k in derived},
          # `years` when the column is `year` (yearly layers); any fold adds
          # `folds` (values per fold column) and `fold_columns` (each one's
          # name in the file).

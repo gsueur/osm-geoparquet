@@ -1,5 +1,6 @@
 id,theme,title,service,layer,year,note,server,category,from_year,to_year
 centerline,trail,Appalachian Trail Centerline,ANST_Centerline,0,,,,,,
+route,trail,Appalachian Trail Route with Miles,ANST_Centerline,0,,,,,,
 side_trails,trail,Side Trails,ANST_Facilities,6,,,,,,
 trail_club_sections,trail,Trail Club Sections,APPA_Trail_Club_Sections,0,,,,,,
 buffer_500ft,trail,Appalachian Trail 500-foot Buffer,Appalachian_National_Scenic_Trail_500ft_Buffer,0,,,,,,

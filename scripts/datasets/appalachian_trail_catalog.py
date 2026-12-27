@@ -92,8 +92,10 @@ def root_description(themes: list[dict], total: int) -> str:
         f"Service's layers for the trail, republished as GeoParquet and PMTiles: {total} "
         f"collections in {len(themes)} themes: the centerline, side trails, trail club sections "
         f"and the 500-foot buffer; shelters, campsites, privies, parking, vistas and bridges; "
-        f"and the land tracts the trail is managed through. Columns and values unchanged, "
-        f"every layer in NAD83 (EPSG:4269). Credit: {CREDIT}.")
+        f"and the land tracts the trail is managed through. Added here for measuring "
+        f"distances along the trail: the route (the centerline joined, ordered from Springer "
+        f"Mountain to Katahdin, with miles) and each facility's trail mile. Otherwise columns "
+        f"and values unchanged, every layer in NAD83 (EPSG:4269). Credit: {CREDIT}.")
 
 
 def root_license_md(themes: list[dict]) -> str:
@@ -110,7 +112,12 @@ Layout: `{PUBLIC_DATA}/<theme>/<layer>.parquet`, anonymous S3 at
 `s3://{BUCKET}/appalachian-trail/` on `{S3_ENDPOINT}`. Coordinates are lon/lat
 in NAD83 (EPSG:4269) for every layer: filter on `bbox` in degrees, and
 transform to a projected CRS (EPSG:5070 for the eastern US) before measuring
-lengths or areas. The land tracts (lands/management_areas) name their owner;
+lengths or areas. Distances along the trail: trail/route has the centerline
+segments in order from Springer Mountain (seq) with mile_from and mile_to,
+and every facility has trail_mile and trail_offset_m (metres from the
+trail), so the distance between two shelters is the difference of their
+trail_mile. One line: ST_LineMerge(ST_Collect(list(geometry ORDER BY seq))).
+The GIS line is about 1.5% shorter than the trail's official length. The land tracts (lands/management_areas) name their owner;
 the park writes PRIVATE for private individuals. Source: {PORTAL}.
 Credit: {CREDIT}."""
 
