@@ -112,8 +112,9 @@ Walking distance is the difference of `trail_mile`, never a straight line.
 
 - Nights: every day within the limit, the first from the start included. Try
   both directions; name a stretch that is too long and offer its campsites.
-- Pickup: the closest `parking` by mile, before or after the last night, with
-  its lat, lon; that walk counts in the last day. Parking_S: spaces (0: unknown).
+- Pickup: the closest `parking` by mile, before or after the last night (widen
+  the range of miles if it is near an end), with its lat, lon; that walk counts
+  in the last day. Parking_S: spaces (0: unknown).
 - `trail_offset_m` over 500: access and mile uncertain, leave out or say so.
 - Skip "GMC Caretaker Hut Shelter". Status 'Additional Shelter': White Mountains
   huts, booking to check.
@@ -128,7 +129,7 @@ WITH r AS (SELECT mile_from a, mile_to b, ST_Transform(geometry::GEOMETRY, 'EPSG
     ST_Transform(ST_Point(-73.1536, 42.6993), 'EPSG:4269', 'EPSG:5070', always_xy := true) p
   FROM read_parquet('{PUBLIC_DATA}/trail/route.parquet')),
 s AS (SELECT a + ST_LineLocatePoint(g, p) * (b - a) AS m0 FROM r ORDER BY ST_Distance(g, p) LIMIT 1)
-SELECT Name, round(trail_mile - m0, 1) AS miles, trail_offset_m, Status, ST_Y(geometry::GEOMETRY) AS lat, ST_X(geometry::GEOMETRY) AS lon
+SELECT Name, round(trail_mile - m0, 2) AS miles, trail_offset_m, Status, ST_Y(geometry::GEOMETRY) AS lat, ST_X(geometry::GEOMETRY) AS lon
 FROM read_parquet('{PUBLIC_DATA}/facilities/shelters.parquet'), s  -- same for campsites, parking
 WHERE trail_mile - m0 BETWEEN -95 AND 95 ORDER BY trail_mile;
 ```"""
