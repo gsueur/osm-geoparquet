@@ -1,0 +1,6 @@
+id,theme,title,service,layer,year,note,server,category,from_year,to_year
+centerline,trail,Pacific Crest Trail Centerline,PCTA_Centerline,0,,,,,,
+route,trail,Pacific Crest Trail Route with Miles,PCTA_Centerline,0,,,,centerline,,
+route,trail,Pacific Crest Trail Route with Miles,PCT_Mile_Markers_2026,0,,,,mile_markers,,
+mile_markers,trail,PCT Half-Mile Markers,PCT_Mile_Markers_2026,0,,,,,,
+resupply,towns,Trail Town Resupply,Trail_Town_Resupply_Public,0,,,,,,

@@ -118,6 +118,15 @@ DATASETS = [
                           "the centerline, side trails and club sections, shelters, campsites, "
                           "privies, parking, vistas and bridges, the trail's land tracts, and "
                           "a route and trail miles in official A.T. miles, checked weekly.", SITE),
+    ("pacific-crest-trail", "The Pacific Crest Trail from the Pacific Crest Trail Association: "
+                            "the centerline, the official half-mile markers and the trail towns "
+                            "for resupply, and a route and trail miles in official PCT miles, "
+                            "checked weekly.", SITE),
+    ("continental-divide-trail", "The Continental Divide Trail from the Continental Divide Trail "
+                                 "Coalition: the sections and official half-mile markers, parking, "
+                                 "trailheads, campgrounds, park campsites and water caches, gateway "
+                                 "communities and post offices, and a route and trail miles in "
+                                 "official CDT miles, checked weekly.", SITE),
     ("usgs-rasters", "USGS base rasters listed where they are served, nothing copied: the 3DEP "
                      "seamless 1/3 arc-second DEM (one item per one-degree tile) and Annual NLCD "
                      "land cover, impervious surface and change since 1985, as Cloud-Optimized "
