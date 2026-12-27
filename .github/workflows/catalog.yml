@@ -38,5 +38,8 @@ jobs:
       - name: Fixture catalog passes, planted violations fail
         run: uv run --project scripts python scripts/catalog.py selftest
 
-      - name: The dataset index follows every publishing workflow
-        run: uv run --project scripts python scripts/catalog_index.py workflows
+      - name: The dataset index knows every catalog and publishing workflow
+        run: uv run --project scripts python scripts/catalog_index.py check
+
+      - name: The dataset index builds and searches a small catalog
+        run: uv run --project scripts python scripts/catalog_index_test.py

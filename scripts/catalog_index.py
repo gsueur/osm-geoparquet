@@ -18,9 +18,11 @@ reference for how to read it; the index says which one to open.
 They go to <PUBLIC_BASE>/index/, not beside the root catalog: the root is a
 static site deployed by hand, and the index follows every publish.
 
-A page that cannot be read stops the build, and so does a drop in the number
-of datasets against the published index (--allow-drop when it is meant): an
-index that silently lacks a catalog is worse than one a few hours old.
+A page that cannot be read stops the build, and so does a catalog that lost
+more than a few of its datasets against the published index (--allow-drop when
+it is meant): an index that silently lacks a catalog is worse than one a few
+hours old. States retire a layer now and then, so a small loss goes through
+and is printed.
 
 Overture Maps and NAIP are not in it: their catalogs are their publishers'.
 
@@ -28,7 +30,8 @@ Usage:
   python3 scripts/catalog_index.py build --dest out/index [--allow-drop]
   python3 scripts/catalog_index.py upload out/index [--remote parquetry:parquetry] [--dry-run]
   python3 scripts/catalog_index.py search out/index "flood zones los angeles"
-  python3 scripts/catalog_index.py workflows   # every publishing workflow refreshes the index
+  python3 scripts/catalog_index.py check   # offline: every catalog and every publishing workflow is known
+  python3 scripts/catalog_index_test.py       # offline: the build and the search on a small catalog
 """
 
 from __future__ import annotations
@@ -59,8 +62,9 @@ FILES = {"datasets.parquet": "application/vnd.apache.parquet",
          "README.md": "text/markdown; charset=utf-8",
          "datasets.json": "application/json"}  # last: the file Geobox reads
 READERS = 32
-# Losing more datasets than this against the published index stops the build.
-MAX_DROP = 0.02
+# A catalog that lost more of its published datasets than this stops the build.
+MAX_DROP = 0.05
+MAX_DROP_COUNT = 2
 
 # The place each catalog covers, in words a search uses.
 COVERS = {
@@ -79,7 +83,7 @@ COVERS = {
     "schools": "United States",
     "structures": "United States",
     "addresses": "United States",
-    "gazetteer": "United States, World",
+    "gazetteer": "World",
     "census": "United States",
     "massgis": "Massachusetts, United States",
     "maine": "Maine, United States",
@@ -96,6 +100,12 @@ COVERS = {
 }
 
 # Keywords that name a format or repeat the catalog's place: no help in a search.
+# Datasets that cover less than their catalog, by the start of their name.
+COVERS_LESS = {"gazetteer/census-": "United States"}
+# Files listed beside a dataset's parts that are not one of them: the whole
+# dataset again, on H3 cells. Its guide names them.
+DERIVED = {"h3"}
+
 NOT_KEYWORDS = {"geoparquet", "pmtiles", "parquet", "cog"}
 # Where a description stops saying what the data is and starts saying how the
 # file was made. The state catalogs open a paragraph with the first form.
@@ -140,6 +150,11 @@ def walk(prefixes: list[str]) -> list[dict]:
                         seen.add(child)
                         nxt.append((child, prefix, here))
             level = nxt
+        # Rasters listed where they are served: one file per item.
+        pages = [(c, urljoin(c["url"], link["href"])) for c in out
+                 for link in c["doc"]["links"] if link["rel"] == "item"]
+        for (c, url), item in zip(pages, pool.map(lambda x: fetch(x[1], stamp), pages)):
+            c.setdefault("items", []).append((url, item))
     order = {p: i for i, p in enumerate(prefixes)}
     return sorted(out, key=lambda c: (order[c["prefix"]], c["url"]))
 
@@ -195,13 +210,19 @@ def row(c: dict) -> dict:
     main, index = assets.get("data"), assets.get("index")
     parts = [{"key": k.removeprefix("data-"), "title": a.get("title", k), "href": a["href"],
               "size": a.get("file:size")}
-             for k, a in assets.items() if k.startswith("data-") and "data" in a.get("roles", [])]
+             for k, a in assets.items() if k.startswith("data-") and "data" in a.get("roles", [])
+             and k.removeprefix("data-") not in DERIVED]
+    for item_url, item in c.get("items", []):
+        a = item["assets"]["data"]
+        parts.append({"key": item["id"], "title": a.get("title", item["id"]),
+                      "href": urljoin(item_url, a["href"]), "size": a.get("file:size")})
     columns = [{"name": x["name"], "type": x.get("type"), "description": x.get("description")}
                for x in doc.get("table:columns", [])]
     rasters = any("tiff" in a.get("type", "") for a in
                   ([main] if main else list((doc.get("item_assets") or {}).values())))
     kind = ("raster" if rasters else
             "vector" if doc.get("table:primary_geometry") or not columns else "table")
+    ref = f"{c['prefix']}/{doc['id']}"
     links = {}
     for link in doc["links"]:
         links.setdefault(link["rel"], []).append(link)
@@ -210,10 +231,10 @@ def row(c: dict) -> dict:
     bbox = doc["extent"]["spatial"]["bbox"][0]
     interval = doc["extent"]["temporal"]["interval"][0]
     return {
-        "ref": f"{c['prefix']}/{doc['id']}",
+        "ref": ref,
         "title": doc["title"],
         "about": about(doc["title"], doc["description"]),
-        "covers": COVERS[c["prefix"]],
+        "covers": next((v for k, v in COVERS_LESS.items() if ref.startswith(k)), COVERS[c["prefix"]]),
         "theme": c["above"][-1]["title"] if len(c["above"]) > 1 else None,
         "keywords": keywords(doc),
         "catalog": root["title"],
@@ -242,6 +263,7 @@ def row(c: dict) -> dict:
         "catalog_url": root["url"],
         "parts": parts,
         "total_size": sum(a.get("file:size") or a.get("size") or 0 for a in sized) or None,
+        "_expected": doc.get("partition:file_count"),
         "_section": Path(url).parent.parent.name,
     }
 
@@ -292,8 +314,8 @@ def write(rows: list[dict], dest: Path) -> None:
              if v not in (None, [])} for r in rows]
     cats = {}
     for r in rows:
-        cats.setdefault(r["catalog_url"], {"url": r["catalog_url"], "title": r["catalog"], "covers": r["covers"],
-                                           "datasets": 0})["datasets"] += 1
+        cats.setdefault(r["catalog_url"], {"url": r["catalog_url"], "title": r["catalog"],
+                                           "covers": COVERS[r["ref"].split("/")[0]], "datasets": 0})["datasets"] += 1
     summaries = {catalog_root.child_url(p): s for p, s, _ in catalog_root.DATASETS}
     for u, cat in cats.items():
         cat["summary"] = summaries[u]
@@ -316,7 +338,7 @@ and query its `file`.
 | File | Holds |
 |---|---|
 | [datasets.parquet]({base}/datasets.parquet) | one row per dataset |
-| [parts.parquet]({base}/parts.parquet) | one row per file of a dataset split by county, state or country, with the place's name |
+| [parts.parquet]({base}/parts.parquet) | one row per file of a dataset split by county, state, country, year or tile, with its name (`place`) |
 | [datasets.json]({base}/datasets.json) | both in one document, columns by name only |
 
 ```sql
@@ -362,41 +384,62 @@ Source: {REPO_URL}, scripts/catalog_index.py.
 """
 
 
-def published_count() -> int | None:
+def published() -> set[str]:
+    """The names in the published index; none before its first publish."""
     try:
         with urllib.request.urlopen(f"{PUBLIC_BASE}/{PREFIX}/datasets.json?t={int(time.time())}", timeout=60) as r:
-            return len(json.load(r)["datasets"])
+            return {d["ref"] for d in json.load(r)["datasets"]}
     except urllib.error.HTTPError as e:
         if e.code == 404:
-            return None
+            return set()
         raise
+
+
+def shrunk(before: set[str], now: set[str]) -> list[str]:
+    """The catalogs that lost too many of their published datasets."""
+    out = []
+    for prefix in sorted({r.split("/")[0] for r in before}):
+        had = {r for r in before if r.startswith(f"{prefix}/")}
+        lost = had - now
+        if len(lost) > max(MAX_DROP_COUNT, len(had) * MAX_DROP) or lost == had:
+            out.append(f"{prefix}: {len(lost)} of {len(had)} datasets gone")
+    return out
 
 
 def problems(rows: list[dict], prefixes: list[str]) -> list[str]:
     bad = [f"{p}: no dataset" for p in prefixes if not any(r["ref"].startswith(f"{p}/") for r in rows)]
     for r in rows:
-        if not (r["file"] or r["parts"] or r["index_file"] or r["kind"] == "raster"):
+        if not (r["file"] or r["parts"]):
             bad.append(f"{r['ref']}: no file")
+        if (n := r.pop("_expected")) is not None and n != len(r["parts"]):
+            bad.append(f"{r['ref']}: {len(r['parts'])} parts, its catalog says {n}")
         if not r["guide"]:
             bad.append(f"{r['ref']}: no guide")
     return bad
 
 
+def uncovered() -> list[str]:
+    known = {p for p, _, _ in catalog_root.DATASETS}
+    return ([f"{p}: in catalog_root.DATASETS, not in COVERS" for p in sorted(known - set(COVERS))]
+            + [f"{p}: in COVERS, not in catalog_root.DATASETS" for p in sorted(set(COVERS) - known)])
+
+
 def build(dest: Path, *, allow_drop: bool) -> None:
+    if bad := uncovered():
+        sys.exit("\n".join(bad))
     prefixes = [p for p, _, _ in catalog_root.DATASETS]
-    if odd := set(prefixes) ^ set(COVERS):
-        sys.exit(f"COVERS and catalog_root.DATASETS differ: {', '.join(sorted(odd))}")
     rows = [row(c) for c in walk(prefixes)]
     unique_refs(rows)
     if bad := problems(rows, prefixes):
         sys.exit("\n".join(bad[:40]))
-    before = published_count()
-    if before and len(rows) < before * (1 - MAX_DROP) and not allow_drop:
-        sys.exit(f"{len(rows):,} datasets, {before:,} in the published index: "
-                 "not written (--allow-drop if it is meant)")
+    before, now = published(), {r["ref"] for r in rows}
+    for ref in sorted(before - now)[:100]:
+        print(f"  gone: {ref}")
+    if (bad := shrunk(before, now)) and not allow_drop:
+        sys.exit("\n".join([*bad, "not written (--allow-drop if it is meant)"]))
     write(rows, dest)
-    print(f"{len(rows):,} datasets, {sum(r['n_parts'] for r in rows):,} parts, {len(prefixes)} catalogs"
-          + (f" ({before:,} datasets before)" if before else ""))
+    print(f"{len(rows):,} datasets ({len(now - before):,} new), {sum(r['n_parts'] for r in rows):,} parts, "
+          f"{len(prefixes)} catalogs")
     for name in FILES:
         print(f"  {name}: {(dest / name).stat().st_size / 1e6:.2f} MB")
 
@@ -431,6 +474,7 @@ def search(tree: Path, query: str, limit: int = 8) -> list[tuple[float, dict, li
         for w in words(t):
             typed.setdefault(w, t)
     asked = [w for w in typed if w not in STOP]
+    phrase = " ".join(words(query))
     out = []
     for d in json.loads((tree / "datasets.json").read_text())["datasets"]:
         covers = set(words(d["covers"]))
@@ -441,7 +485,15 @@ def search(tree: Path, query: str, limit: int = 8) -> list[tuple[float, dict, li
                   (2, set(words(d.get("about", ""))))]
         places = [(p, set(words(p["title"]))) for p in d.get("parts", [])]
         score, subject, missing, by_place = 0.0, 0, [], []
+        # "New Mexico" is the state, not Mexico: a place of several words,
+        # written in full, is taken whole.
+        full = max((n for p, _ in places if " " in (n := " ".join(words(re.split(r"[,(]", p["title"])[0])))
+                    and f" {n} " in f" {phrase} "), key=len, default="")
         for w in asked:
+            if w in full.split():
+                score += 4
+                by_place.append(w)
+                continue
             hits = [weight for weight, bag in fields if w in bag]
             if w in covers:
                 score += 4
@@ -454,36 +506,39 @@ def search(tree: Path, query: str, limit: int = 8) -> list[tuple[float, dict, li
                 by_place.append(w)
             else:
                 missing.append(w)
-        # A column's own name, typed as it is.
-        if query.strip().lower() in (c.lower() for c in d.get("columns", [])):
+        # A column's own name, typed as it is (TOWN_ID). Not a plain word: the
+        # dataset about elevation comes before one with an elevation column.
+        if (not asked or re.search(r"[_\d]", query)) and query.strip().lower() in (c.lower() for c in d.get("columns", [])):
             score += 10
         # The right place with none of the subject is not an answer.
         if not score or (missing and not subject):
             continue
-        here = [p for p, bag in places if by_place and all(w in bag for w in by_place)]
+        here = [p for p, bag in places if by_place and all(w in bag for w in by_place)
+                and (not full or " ".join(words(re.split(r"[,(]", p["title"])[0])) == full)]
         # Between equals, the wider dataset (the country's schools before one
         # state's), then the shorter title.
-        score = score * (1 - len(missing) / len(asked)) - len(words(d["title"])) / 50
+        score = score * (1 - len(missing) / max(len(asked), 1)) - len(words(d["title"])) / 50
         if not d["covers"].endswith(", United States"):
             score += 2.5
         out.append((score, d, here, [typed[w] for w in missing]))
     return sorted(out, key=lambda x: (-x[0], x[1]["ref"]))[:limit]
 
 
-# --------------------------------------------------------------- workflows
+# ------------------------------------------------------------------- check
 
-def workflows() -> int:
-    """Every workflow that publishes a catalog is one the index follows."""
+def check() -> int:
+    """Every catalog has its place in COVERS, and every workflow that publishes
+    one is a workflow the index follows."""
     folder = REPO / ".github" / "workflows"
     names = {m[1].strip() for f in folder.glob("*.yml") if f.name.startswith("dataset-") or f.name == "nightly.yml"
              if (m := re.search(r"^name:(.*)$", f.read_text(), re.M))}
     text = (folder / "catalog-index.yml").read_text()
     listed = set(re.findall(r"^      - ([\w-]+)$", text.split("workflows:")[1].split("types:")[0], re.M))
-    for n in sorted(names - listed):
-        print(f"catalog-index.yml does not follow {n}")
-    for n in sorted(listed - names):
-        print(f"catalog-index.yml follows {n}, which does not exist")
-    return int(names != listed)
+    bad = uncovered()
+    bad += [f"catalog-index.yml does not follow {n}" for n in sorted(names - listed)]
+    bad += [f"catalog-index.yml follows {n}, which does not exist" for n in sorted(listed - names)]
+    print("\n".join(bad) or f"{len(COVERS)} catalogs, {len(names)} publishing workflows, all known")
+    return int(bool(bad))
 
 
 def main() -> None:
@@ -499,14 +554,14 @@ def main() -> None:
     s = sub.add_parser("search", help="try a search on a built index")
     s.add_argument("tree", type=Path)
     s.add_argument("query")
-    sub.add_parser("workflows", help="check that catalog-index.yml follows every publishing workflow")
+    sub.add_parser("check", help="check that every catalog and publishing workflow is known (offline)")
     args = p.parse_args()
     if args.cmd == "build":
         build(args.dest, allow_drop=args.allow_drop)
     elif args.cmd == "upload":
         upload(args.tree, args.remote, dry_run=args.dry_run)
-    elif args.cmd == "workflows":
-        sys.exit(workflows())
+    elif args.cmd == "check":
+        sys.exit(check())
     else:
         for score, d, here, missing in search(args.tree, args.query):
             print(f"{score:5.1f}  {d['ref']}  {d['title']}" + (f"  [no: {', '.join(missing)}]" if missing else ""))

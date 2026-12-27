@@ -79,7 +79,11 @@ env:
 
 jobs:
   index:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    # After a failed run too: several workflows publish what they could, then
+    # fail to report the rest.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      !contains(fromJSON('["cancelled", "skipped"]'), github.event.workflow_run.conclusion)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
