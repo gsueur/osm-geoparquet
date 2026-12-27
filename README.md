@@ -526,6 +526,29 @@ Appalachian Trail Conservancy. Portolan catalog at
 `https://parquetry.geomermaids.com/appalachian-trail/catalog/catalog.json`
 (`scripts/datasets/appalachian_trail_catalog.py`), one sub-catalog per theme.
 
+The Pacific Crest and Continental Divide National Scenic Trails
+(`scripts/datasets/pacific_crest_trail.py` and
+`scripts/datasets/continental_divide_trail.py`, workflows
+`dataset-pacific-crest-trail.yml` and `dataset-continental-divide-trail.yml`,
+checked weekly) sit under `https://parquetry.geomermaids.com/pacific-crest-trail/`
+and `https://parquetry.geomermaids.com/continental-divide-trail/`, one
+GeoParquet file and one PMTiles archive per layer, every layer in WGS 84
+(EPSG:4326). The Pacific Crest Trail Association's services: the centerline
+(CC BY 4.0), the half-mile markers (official PCT miles) and the trail towns for
+resupply. The Continental Divide Trail Coalition's services: the trail
+sections and the half-mile markers (both marked CC BY), parking, trailheads
+and mail drops, campgrounds, the backcountry campsites of Rocky Mountain,
+Yellowstone and Glacier National Parks (one file, `category` names the park),
+water caches, gateway communities and post offices. Computed here as for the
+Appalachian Trail (`scripts/datasets/trail_route.py`, shared by the three
+trails): `trail/route`, cut at the half-mile markers with `mile_from` and
+`mile_to` in official miles, and `trail_mile` and `trail_offset_m` on each
+facility and town. The CDT route is the primary route only; its alternates
+(Chief Mountain, Tonahutu Creek) stay in `trail/sections`. Credit the Pacific
+Crest Trail Association and the Continental Divide Trail Coalition. Portolan
+catalogs at `https://parquetry.geomermaids.com/pacific-crest-trail/catalog/catalog.json`
+and `https://parquetry.geomermaids.com/continental-divide-trail/catalog/catalog.json`.
+
 USGS base rasters, linked (`scripts/datasets/usgs_rasters_catalog.py`,
 workflow `dataset-usgs-rasters.yml`, weekly): a Portolan catalog at
 `https://parquetry.geomermaids.com/usgs-rasters/catalog/catalog.json` of
