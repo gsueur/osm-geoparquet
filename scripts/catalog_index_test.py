@@ -19,6 +19,9 @@ PQ = "application/vnd.apache.parquet"
 TIF = "image/tiff; application=geotiff; profile=cloud-optimized"
 
 
+LAND_COVER = {"nlcd": "Annual land cover", "nlcd-change": "Annual land cover change"}
+
+
 def child(href: str) -> dict:
     return {"rel": "child", "href": href}
 
@@ -64,11 +67,19 @@ def pages() -> dict[str, dict]:
             "data": {"href": "../../../zoning.parquet", "type": PQ, "roles": ["data"], "file:size": 7}},
             "The towns' zoning of the U.S. state. More of it.\n\nVCGI's layer, 12 rows, read from a server.",
             **geo, **{"table:columns": cols, "table:row_count": 12}),
-        f"{root['usgs-rasters']}/catalog.json": catalog("USGS", "./dem/collection.json"),
+        f"{root['usgs-rasters']}/catalog.json": catalog(
+            "USGS", "./dem/collection.json", "./nlcd/collection.json", "./nlcd-change/collection.json"),
+        **{f"{root['usgs-rasters']}/{i}/collection.json": collection(i, f"{t}, 1985 to 2024", {}, links=tuple(
+            {"rel": "item", "href": f"./{y}/{y}.json"} for y in (1985, 1986, 2024)), item_assets={"data": {"type": TIF}})
+            for i, t in LAND_COVER.items()},
+        **{f"{root['usgs-rasters']}/{i}/{y}/{y}.json": {"type": "Feature", "id": str(y), "properties": {}, "assets": {
+            "data": {"href": f"https://example.com/{i}-{y}.tif", "title": f"{t}, {y}", "type": TIF, "file:size": 5}}}
+            for i, t in LAND_COVER.items() for y in (1985, 1986, 2024)},
         f"{root['usgs-rasters']}/dem/collection.json": collection("dem", "Elevation", {}, links=(
             {"rel": "item", "href": "./n01/n01.json"}, {"rel": "item", "href": "./n02/n02.json"}),
             item_assets={"data": {"type": TIF}}),
-        **{f"{root['usgs-rasters']}/dem/{i}/{i}.json": {"type": "Feature", "id": i, "assets": {
+        **{f"{root['usgs-rasters']}/dem/{i}/{i}.json": {"type": "Feature", "id": i, "properties": {"proj:code": "EPSG:4269"},
+                                                                 "assets": {
             "data": {"href": f"https://example.com/{i}.tif", "title": f"Tile {i}", "type": TIF, "file:size": 5}}}
             for i in ("n01", "n02")},
         f"{root['gazetteer']}/catalog.json": catalog("Gazetteers", "./a/collection.json", "./b/collection.json"),
@@ -101,20 +112,21 @@ def main() -> None:
         ci.build(tree, allow_drop=False)
         con = duckdb.connect()
         got = {r[0]: r[1:] for r in con.execute(
-            f"SELECT ref, kind, covers, n_parts, about, theme, file FROM '{tree}/datasets.parquet'").fetchall()}
-        assert set(got) == {"osm/roads", "clc/clc_2018", "vt/zoning", "usgs-rasters/dem",
+            f"SELECT ref, kind, covers, n_parts, about, theme, file, crs FROM '{tree}/datasets.parquet'").fetchall()}
+        assert set(got) == {"osm/roads", "clc/clc_2018", "vt/zoning", "usgs-rasters/dem", "usgs-rasters/nlcd", "usgs-rasters/nlcd-change",
                             "gazetteer/census-2026-tract", "gazetteer/geonames"}, got
         assert got["vt/zoning"][:5] == ("vector", "Vermont, United States", 0,
                                         "The towns' zoning of the U.S. state. More of it.", "Planning"), got["vt/zoning"]
         assert got["vt/zoning"][5].endswith("/vt/zoning.parquet"), got["vt/zoning"][5]
         assert got["usgs-rasters/dem"][0] == "raster" and got["usgs-rasters/dem"][2] == 2
+        assert got["usgs-rasters/dem"][6] == "EPSG:4269" and got["usgs-rasters/nlcd"][6] is None
         assert got["gazetteer/census-2026-tract"][:2] == ("table", "United States")
         assert got["gazetteer/geonames"][1] == "World"
         assert got["clc/clc_2018"][2] == 1, "the H3 file is not a country"
         parts = con.execute(f"SELECT place, file FROM '{tree}/parts.parquet'").fetchall()
-        assert ("Tile n02", "https://example.com/n02.tif") in parts and len(parts) == 7, parts
+        assert ("Tile n02", "https://example.com/n02.tif") in parts and len(parts) == 13, parts
         doc = json.loads((tree / "datasets.json").read_text())
-        assert len(doc["datasets"]) == 6 and len(doc["catalogs"]) == 5
+        assert len(doc["datasets"]) == 8 and len(doc["catalogs"]) == 5
         assert "_expected" not in json.dumps(doc) and "_section" not in json.dumps(doc)
 
         def first(q: str) -> tuple:
@@ -127,6 +139,8 @@ def main() -> None:
         assert first("unicorns Vermont") == (), "the right place alone is no answer"
         assert first("map")[0] in ("vt/zoning", "gazetteer/census-2026-tract"), "a column named MAP"
         assert first("elevation")[0] == "usgs-rasters/dem", "the subject before a column of that name"
+        assert first("Annual land cover 2024") == ("usgs-rasters/nlcd", ["Annual land cover, 2024"], [])
+        assert first("elevation n02")[1] == ["Tile n02"]
         assert first("TOWN_ID")[0] in ("vt/zoning", "gazetteer/census-2026-tract")
         assert first("the") == ()
 

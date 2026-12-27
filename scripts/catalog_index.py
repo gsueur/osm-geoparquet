@@ -230,6 +230,11 @@ def row(c: dict) -> dict:
     sized = [a for a in ([main] if main else []) + parts if a]
     bbox = doc["extent"]["spatial"]["bbox"][0]
     interval = doc["extent"]["temporal"]["interval"][0]
+    crs = next((a["proj:code"] for a in ([main] if main else []) + list(assets.values())
+                if a.get("proj:code")), None)
+    # Rasters say it on each item; one that differs, or is silent, and it is unknown.
+    if not crs and len(said := {i["properties"].get("proj:code") for _, i in c.get("items", [])}) == 1:
+        crs = said.pop()
     return {
         "ref": ref,
         "title": doc["title"],
@@ -240,8 +245,7 @@ def row(c: dict) -> dict:
         "catalog": root["title"],
         "kind": kind,
         "row_count": doc.get("table:row_count"),
-        "crs": next((a["proj:code"] for a in ([main] if main else []) + list(assets.values())
-                     if a.get("proj:code")), None),
+        "crs": crs,
         "bbox": bbox if len(bbox) == 4 else [*bbox[:2], *bbox[3:5]],
         "date_from": (interval[0] or "")[:10] or None,
         "date_to": (interval[1] or "")[:10] or None,
@@ -430,11 +434,11 @@ def build(dest: Path, *, allow_drop: bool) -> None:
     prefixes = [p for p, _, _ in catalog_root.DATASETS]
     rows = [row(c) for c in walk(prefixes)]
     unique_refs(rows)
+    before, now = published(), {r["ref"] for r in rows}
+    for ref in sorted(before - now):
+        print(f"  gone: {ref}")
     if bad := problems(rows, prefixes):
         sys.exit("\n".join(bad[:40]))
-    before, now = published(), {r["ref"] for r in rows}
-    for ref in sorted(before - now)[:100]:
-        print(f"  gone: {ref}")
     if (bad := shrunk(before, now)) and not allow_drop:
         sys.exit("\n".join([*bad, "not written (--allow-drop if it is meant)"]))
     write(rows, dest)
@@ -486,8 +490,10 @@ def search(tree: Path, query: str, limit: int = 8) -> list[tuple[float, dict, li
         places = [(p, set(words(p["title"]))) for p in d.get("parts", [])]
         score, subject, missing, by_place = 0.0, 0, [], []
         # "New Mexico" is the state, not Mexico: a place of several words,
-        # written in full, is taken whole.
-        full = max((n for p, _ in places if " " in (n := " ".join(words(re.split(r"[,(]", p["title"])[0])))
+        # written in full, is taken whole. A raster's files are years or
+        # tiles, not places.
+        raster = d["kind"] == "raster"
+        full = "" if raster else max((n for p, _ in places if " " in (n := " ".join(words(re.split(r"[,(]", p["title"])[0])))
                     and f" {n} " in f" {phrase} "), key=len, default="")
         for w in asked:
             if w in full.split():
@@ -515,6 +521,8 @@ def search(tree: Path, query: str, limit: int = 8) -> list[tuple[float, dict, li
             continue
         here = [p for p, bag in places if by_place and all(w in bag for w in by_place)
                 and (not full or " ".join(words(re.split(r"[,(]", p["title"])[0])) == full)]
+        if raster:  # the year or the tile asked for, even when the title has it too
+            here = [p for p, _ in places if p["key"].lower() in typed] or here
         # Between equals, the wider dataset (the country's schools before one
         # state's), then the shorter title.
         score = score * (1 - len(missing) / max(len(asked), 1)) - len(words(d["title"])) / 50
