@@ -37,6 +37,10 @@ Each collection lists its regions as STAC assets (`data-<iso>`, `application/vnd
 
 One front door for every dataset catalog: a root catalog with a child link to each dataset catalog on parquetry (by absolute URL, nothing copied), and portolan-browser over it. `scripts/catalog_root.py` renders the root (rerun it when a dataset is added); `catalog-site/build.sh` builds the browser at a pinned commit and the root into `catalog-site/public/`, which is not committed. Deploy: `bash catalog-site/build.sh && (cd catalog-site && npx wrangler deploy)`.
 
+### The dataset index
+
+`https://parquetry.geomermaids.com/index/` lists every dataset of those catalogs, one row each: `datasets.parquet` (what it is, the place it covers, its columns, its file, its guide), `parts.parquet` (the files of the datasets split by county, state or country) and `datasets.json` (both, for programs that do not read Parquet). `scripts/catalog_index.py` builds it from the published catalogs, and the `catalog-index` workflow reruns it after every publish. A new `dataset-*` workflow must be added to that workflow's list, and a new catalog to `COVERS` in the script; the build and CI fail until they are. Try a search with `python scripts/catalog_index.py search out/index "flood zones los angeles"`.
+
 ### Schema 0.5.0
 
 - A closed way in `power` or `aeroways` is one row. Until 0.4.0 `osmium export` wrote it twice, as a LineString and as the polygon built from it, so every substation, solar panel, hangar and apron was counted twice (a fifth of the rows of both themes in Texas). It is now the polygon, or the line when the tags are linear (`power=line/minor_line/cable`, runways, taxiways).
