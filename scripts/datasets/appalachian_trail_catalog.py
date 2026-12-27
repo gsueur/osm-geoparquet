@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""
+Render, validate and publish the Portolan catalog for the Appalachian Trail
+layers.
+
+  appalachian-trail/catalog/catalog.json                       root
+  appalachian-trail/catalog/<theme>/catalog.json               one sub-catalog per theme
+  appalachian-trail/catalog/<theme>/<layer>/collection.json    one per layer
+
+appalachian_trail.py's THEMES and appalachian_trail_layers.csv drive it,
+through arcgis_catalog.py (which the state catalogs share). Counts, sizes,
+checksums, titles and the park's own descriptions come from each theme's
+_manifest.json, local (--out-dir) or published. `updated` and `checked` come
+from the `appalachian-trail` file stamp (scripts/filedates.py). Spec:
+portolan-spec v0.3.0. Validator: rashid, through scripts/catalog.py.
+
+Usage:
+  python3 scripts/datasets/appalachian_trail_catalog.py build --dest build/at-catalog [--out-dir out/at]
+  python3 scripts/datasets/appalachian_trail_catalog.py check build/at-catalog
+  python3 scripts/datasets/appalachian_trail_catalog.py publish --remote parquetry:parquetry/appalachian-trail [--out-dir out/at]
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from catalog import BUCKET, CONTACT_EMAIL, PUBLIC_BASE, S3_ENDPOINT, SITE_URL  # noqa: E402
+from datasets import arcgis_catalog  # noqa: E402
+from datasets.appalachian_trail import CREDIT, PORTAL, PROFILE as LAYERS, THEMES  # noqa: E402
+
+PUBLIC_DATA = f"{PUBLIC_BASE}/appalachian-trail"
+CATALOG_ID = "appalachian-trail"
+TITLE = "Appalachian National Scenic Trail"
+
+LICENSE_LINK = {
+    "rel": "license",
+    "href": PORTAL,
+    "type": "text/html",
+    "title": "National Park Service terms of use (the web map's page): general reference, "
+             "provided as is",
+}
+VIA_LINK = {
+    "rel": "via",
+    "href": PORTAL,
+    "type": "text/html",
+    "title": "The Appalachian National Scenic Trail's interactive web map, where the layers are listed",
+}
+PROVIDERS = [
+    {
+        "name": "National Park Service, Appalachian National Scenic Trail",
+        "description": "The park (NPS APPA), which maintains the trail's centerline, facilities "
+                       "and land tracts with the Appalachian Trail Conservancy.",
+        "url": "https://www.nps.gov/appa/",
+        "roles": ["producer", "licensor"],
+    },
+    {
+        "name": "Appalachian Trail Conservancy",
+        "description": "Co-producer of the trail's data with the park.",
+        "url": "https://appalachiantrail.org/",
+        "roles": ["producer"],
+    },
+    {
+        "name": "Geomermaids",
+        "description": "Converted the layers to GeoParquet, tiled them, and maintains and "
+                       "hosts this catalog and its data.",
+        "url": SITE_URL,
+        "email": CONTACT_EMAIL,
+        "roles": ["processor", "host"],
+    },
+]
+LICENSE_MD = (
+    f"Credit {CREDIT}. The National Park Service provides the data as is, without warranty, "
+    f"for general reference: it is not a legal document, and it changes over time.")
+TERMS = {"attribution": CREDIT, "license": LICENSE_LINK, "via": VIA_LINK,
+         "providers": PROVIDERS, "license_md": LICENSE_MD, "keyword": "Appalachian Trail",
+         "sources": PORTAL}
+
+
+def terms(theme: str) -> dict:
+    return TERMS
+
+
+def theme_about(theme: str) -> str:
+    return f"The Appalachian Trail's {THEMES[theme].lower()}"
+
+
+def root_description(themes: list[dict], total: int) -> str:
+    return (
+        f"The Appalachian National Scenic Trail, from Georgia to Maine, from the National Park "
+        f"Service's layers for the trail, republished as GeoParquet and PMTiles: {total} "
+        f"collections in {len(themes)} themes: the centerline, side trails, trail club sections "
+        f"and the 500-foot buffer; shelters, campsites, privies, parking, vistas and bridges; "
+        f"and the land tracts the trail is managed through. Columns and values unchanged, "
+        f"every layer in NAD83 (EPSG:4269). Credit: {CREDIT}.")
+
+
+def root_license_md(themes: list[dict]) -> str:
+    return LICENSE_MD
+
+
+def root_agents_md(themes: list[dict], listing: str) -> str:
+    return f"""\
+The Appalachian National Scenic Trail's layers as GeoParquet, one sub-catalog per theme.
+
+{listing}
+
+Layout: `{PUBLIC_DATA}/<theme>/<layer>.parquet`, anonymous S3 at
+`s3://{BUCKET}/appalachian-trail/` on `{S3_ENDPOINT}`. Coordinates are lon/lat
+in NAD83 (EPSG:4269) for every layer: filter on `bbox` in degrees, and
+transform to a projected CRS (EPSG:5070 for the eastern US) before measuring
+lengths or areas. The land tracts (lands/management_areas) name their owner;
+the park writes PRIVATE for private individuals. Source: {PORTAL}.
+Credit: {CREDIT}."""
+
+
+PROFILE = arcgis_catalog.CatalogProfile(
+    layers=LAYERS, state="Appalachian Trail", catalog_id=CATALOG_ID, title=TITLE, terms=terms,
+    theme_about=theme_about, root_description=root_description,
+    root_license_md=root_license_md, root_agents_md=root_agents_md,
+    region=[-84.8, 34.4, -68.5, 46.4],
+    example=(-77.73, 39.325, "EPSG:4269", 0.02,
+             "within about 2 km (0.02 degree) of Harpers Ferry, West Virginia (EPSG:4269)"))
+
+
+if __name__ == "__main__":
+    arcgis_catalog.main(PROFILE, __doc__)

@@ -93,8 +93,9 @@ from datasets.massgis import (BBOX, close_rings, get_json, thumbnail, tile_layer
 FOLD_COLUMNS = {"year": "SMALLINT", "category": "VARCHAR", "from_year": "SMALLINT",
                 "to_year": "SMALLINT", "scenario": "VARCHAR"}
 PAGE = 2000
-# Esri's own codes for Web Mercator.
-WKID_ALIASES = {102100: 3857, 102113: 3857, 900913: 3857}
+# Esri's own codes: Web Mercator, and NAD83(2011) geographic (the Appalachian
+# Trail lands).
+WKID_ALIASES = {102100: 3857, 102113: 3857, 900913: 3857, 104145: 6318}
 # A page the server cannot answer (Maine DEP's biomonitoring drainages: 50
 # full-resolution basins are 30 MB of JSON, 500 fail) is asked again in
 # halves, down to one feature (Vermont's glacial lakes: 9 polygons of up to

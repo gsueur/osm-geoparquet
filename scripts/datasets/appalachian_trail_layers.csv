@@ -1,0 +1,12 @@
+id,theme,title,service,layer,year,note,server,category,from_year,to_year
+centerline,trail,Appalachian Trail Centerline,ANST_Centerline,0,,,,,,
+side_trails,trail,Side Trails,ANST_Facilities,6,,,,,,
+trail_club_sections,trail,Trail Club Sections,APPA_Trail_Club_Sections,0,,,,,,
+buffer_500ft,trail,Appalachian Trail 500-foot Buffer,Appalachian_National_Scenic_Trail_500ft_Buffer,0,,,,,,
+shelters,facilities,Shelters,ANST_Facilities,4,,,,,,
+campsites,facilities,Campsites,ANST_Facilities,1,,,,,,
+privies,facilities,Privies,ANST_Facilities,3,,,,,,
+parking,facilities,Parking,ANST_Facilities,2,,,,,,
+vistas,facilities,Vistas,ANST_Facilities,5,,,,,,
+bridges,facilities,Bridges,ANST_Facilities,0,,,,,,
+management_areas,lands,Management Areas (Appalachian Trail Lands),AT_Lands,1,,,,,,
