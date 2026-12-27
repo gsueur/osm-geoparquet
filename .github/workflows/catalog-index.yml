@@ -20,6 +20,7 @@ on:
       - dataset-ca-rasters
       - dataset-census
       - dataset-clc
+      - dataset-continental-divide-trail
       - dataset-copernicus-dem
       - dataset-fire
       - dataset-gaul
@@ -38,6 +39,7 @@ on:
       - dataset-nri
       - dataset-ny
       - dataset-or
+      - dataset-pacific-crest-trail
       - dataset-padus
       - dataset-schools
       - dataset-sentinel2
