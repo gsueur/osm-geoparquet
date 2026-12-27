@@ -80,7 +80,7 @@ class CatalogProfile:
     root_agents_md: Callable[[list[dict], str], str]   # themes, their listing
     # The access example: x, y, their CRS, a distance in its units, the
     # comment above the query.
-    example: tuple[int, int, str, int, str]
+    example: tuple[float, float, str, float, str]
     # A layer's own terms, where they differ from its theme's (Vermont's
     # layers marked CC BY-SA 4.0 by their publisher): (theme, layer id) ->
     # the terms dict, or None for the theme's. Its `spdx` is the collection's
@@ -375,8 +375,11 @@ def access_md(p: CatalogProfile, theme: str, entry: dict) -> str:
     url = f"{theme_url(p, theme)}/{entry['file']}"
     x, y, crs, d, label = p.example
     if entry["crs"] == crs:
-        where = (f"WHERE bbox.xmin <= {x + d} AND bbox.xmax >= {x - d}\n"
-                 f"  AND bbox.ymin <= {y + d} AND bbox.ymax >= {y - d}\n"
+        # Rounded: a box in degrees would print float noise (-77.71000000000001).
+        def r(v: float) -> float:
+            return round(v, 6)
+        where = (f"WHERE bbox.xmin <= {r(x + d)} AND bbox.xmax >= {r(x - d)}\n"
+                 f"  AND bbox.ymin <= {r(y + d)} AND bbox.ymax >= {r(y - d)}\n"
                  f"  AND ST_DWithin(geometry, ST_Point({x}, {y}), {d})")
         note = f"-- {label}"
     else:

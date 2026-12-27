@@ -498,6 +498,22 @@ collections say so. Portolan catalog at
 `https://parquetry.geomermaids.com/vt/catalog/catalog.json`
 (`scripts/datasets/vt_catalog.py`), one sub-catalog per theme.
 
+The Appalachian National Scenic Trail (`scripts/datasets/appalachian_trail.py`,
+workflow `dataset-appalachian-trail.yml`, checked weekly) sits under
+`https://parquetry.geomermaids.com/appalachian-trail/<theme>/`: one GeoParquet
+file and one PMTiles archive per layer of the park's interactive web map, 11
+files in 3 themes (the centerline, side trails, trail club sections and the
+500-foot buffer; shelters, campsites, privies, parking, vistas and bridges;
+the land tracts the trail is managed through), read from the National Park
+Service's ArcGIS services the same way as the states' layers. Every layer is
+in NAD83 (EPSG:4269). `appalachian_trail_layers.csv` lists the published
+layers. Left out: the web map's National Wilderness Preservation System
+layer (national, another publisher) and the treadway layer the web map does
+not show. Credit the National Park Service, Appalachian National Scenic
+Trail, and the Appalachian Trail Conservancy. Portolan catalog at
+`https://parquetry.geomermaids.com/appalachian-trail/catalog/catalog.json`
+(`scripts/datasets/appalachian_trail_catalog.py`), one sub-catalog per theme.
+
 USGS base rasters, linked (`scripts/datasets/usgs_rasters_catalog.py`,
 workflow `dataset-usgs-rasters.yml`, weekly): a Portolan catalog at
 `https://parquetry.geomermaids.com/usgs-rasters/catalog/catalog.json` of
