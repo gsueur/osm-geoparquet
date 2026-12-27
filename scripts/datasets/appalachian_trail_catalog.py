@@ -102,6 +102,67 @@ def root_license_md(themes: list[dict]) -> str:
     return LICENSE_MD
 
 
+# Planning a hike along the trail, for the root agent guide (which a reader of
+# any layer gets).
+HIKE_MD = f"""\
+## Planning a hike
+
+Never use the straight line between two places as a walking distance: subtract
+their `trail_mile`. North is the larger mile. This query lists the shelters,
+campsites and parking areas around a start point, in trail order. Change the
+start (lon, lat where the hike meets the trail; here North Adams,
+Massachusetts) and the range of miles in the last `WHERE`.
+
+```sql
+WITH start AS (     -- trail mile of the point of the route closest to the start
+  SELECT mile_from + ST_LineLocatePoint(g, p) * (mile_to - mile_from) AS m0
+  FROM (SELECT mile_from, mile_to,
+               ST_Transform(geometry::GEOMETRY, 'EPSG:4269', 'EPSG:5070', always_xy := true) AS g,
+               ST_Transform(ST_Point(-73.1536, 42.6993), 'EPSG:4269', 'EPSG:5070', always_xy := true) AS p
+        FROM read_parquet('{PUBLIC_DATA}/trail/route.parquet'))
+  ORDER BY ST_Distance(g, p) LIMIT 1),
+place AS (
+  SELECT 'shelter' AS kind, Name AS name, Status AS status, NULL::DOUBLE AS spaces,
+         trail_mile, trail_offset_m, geometry::GEOMETRY AS g
+  FROM read_parquet('{PUBLIC_DATA}/facilities/shelters.parquet')
+  UNION ALL
+  SELECT 'campsite', Name, Status, NULL, trail_mile, trail_offset_m, geometry::GEOMETRY
+  FROM read_parquet('{PUBLIC_DATA}/facilities/campsites.parquet')
+  UNION ALL
+  SELECT 'parking', Name, Status, Parking_S, trail_mile, trail_offset_m, geometry::GEOMETRY
+  FROM read_parquet('{PUBLIC_DATA}/facilities/parking.parquet'))
+SELECT kind, name, round(trail_mile - m0, 2) AS miles_north_of_start, trail_mile, trail_offset_m,
+       status, spaces, round(ST_Y(ST_Centroid(g)), 5) AS lat, round(ST_X(ST_Centroid(g)), 5) AS lon
+FROM place, start
+WHERE trail_mile - m0 BETWEEN -95 AND 95   -- negative is south
+ORDER BY trail_mile;
+```
+
+Reading the answer:
+
+- **Nights:** pick shelters so that each day, the first one from the start
+  included, is within the hiker's limit. Try both directions. When a stretch
+  between two shelters is too long, say which one and how long it is, and offer
+  the campsites on it.
+- **Getting picked up:** the closest `parking` row by mile, before or after the
+  last night. Give its name, its distance along the trail and its lat, lon.
+  `spaces` is the number of parking spaces recorded (0 or empty: not known).
+- **`trail_offset_m`** is a straight line to the trail, not the walk. Above
+  about 500, the place is down a side trail and its mile can be wrong by a mile
+  or two, because the closest point of the trail may not be the junction (Upper
+  Goose Pond Cabin, for example): leave it out, or say so.
+- **Not every row of `shelters` is open to anyone who walks in.** Leave out
+  "GMC Caretaker Hut Shelter" (Stratton Mountain), named as a caretaker's
+  hut. The 8 with `status` 'Additional Shelter' are the huts of the White
+  Mountains: tell the hiker to check booking and price with the operator.
+- **Limits to state:** distances are flat (no climbs), about 1.5% short of the
+  official ones, and leave out the walk to the shelter. The facilities come
+  from surveys made mostly in 2015-2017. The data does not say whether a
+  shelter, a campsite, a road or a parking area is open, in winter for
+  instance, nor which need a reservation or a permit: send the hiker to the
+  Appalachian Trail Conservancy or the local trail club."""
+
+
 def root_agents_md(themes: list[dict], listing: str) -> str:
     return f"""\
 The Appalachian National Scenic Trail's layers as GeoParquet, one sub-catalog per theme.
@@ -119,7 +180,9 @@ trail), so the distance between two shelters is the difference of their
 trail_mile. One line: ST_LineMerge(ST_Collect(list(geometry ORDER BY seq))).
 The GIS line is about 1.5% shorter than the trail's official length. The land tracts (lands/management_areas) name their owner;
 the park writes PRIVATE for private individuals. Source: {PORTAL}.
-Credit: {CREDIT}."""
+Credit: {CREDIT}.
+
+{HIKE_MD}"""
 
 
 PROFILE = arcgis_catalog.CatalogProfile(
