@@ -130,7 +130,8 @@ jobs:
           fail=0
           for f in index.json _source.json _files/appalachian-trail.json trail/_manifest.json \
                    trail/ATTRIBUTION.txt trail/centerline.parquet trail/centerline.pmtiles trail/route.parquet \
-                   facilities/shelters.parquet lands/management_areas.parquet; do
+                   facilities/shelters.parquet lands/management_areas.parquet \
+                   trail/half_mile_points.parquet communities/communities.parquet; do
             code=$(curl -s -o /dev/null -w '%{http_code}' -I "$PUBLIC/$f")
             [ "$code" = "200" ] || { echo "BAD $f -> $code"; fail=1; continue; }
             echo "ok  $f"

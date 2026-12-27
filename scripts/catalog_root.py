@@ -116,8 +116,8 @@ DATASETS = [
            "broadband status, checked weekly.", SITE),
     ("appalachian-trail", "The Appalachian National Scenic Trail from the National Park Service: "
                           "the centerline, side trails and club sections, shelters, campsites, "
-                          "privies, parking, vistas and bridges, and the trail's land tracts, "
-                          "checked weekly.", SITE),
+                          "privies, parking, vistas and bridges, the trail's land tracts, and "
+                          "a route and trail miles in official A.T. miles, checked weekly.", SITE),
     ("usgs-rasters", "USGS base rasters listed where they are served, nothing copied: the 3DEP "
                      "seamless 1/3 arc-second DEM (one item per one-degree tile) and Annual NLCD "
                      "land cover, impervious surface and change since 1985, as Cloud-Optimized "

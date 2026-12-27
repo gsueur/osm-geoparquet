@@ -259,6 +259,14 @@ def wkid_of(sr: dict) -> int | None:
     return None
 
 
+def authority(crs: str) -> str:
+    """EPSG:<wkid> as PROJ knows it: Esri's own codes (53000 to 54999, and
+    100000 up, e.g. 102010, North America Equidistant Conic) are ESRI:<wkid>.
+    For the outSR check and the labels; a file's CRS is left as it was."""
+    code = int(crs.split(":")[1])
+    return f"ESRI:{code}" if 53000 <= code < 55000 or code >= 100000 else crs
+
+
 def source_info(p: Profile, src: dict) -> dict:
     """What the service says of one source layer: its CRS, page size, object
     id field, last edits and count."""
@@ -326,7 +334,7 @@ def source_info(p: Profile, src: dict) -> dict:
         "data_edited": ms_iso(edits.get("dataLastEditDate") or edits.get("lastEditDate")),
         "schema_edited": ms_iso(edits.get("schemaLastEditDate")),
         "count": count,
-        "extent": extent, "extent_crs": f"EPSG:{ext_wkid}" if extent else None,
+        "extent": extent, "extent_crs": authority(f"EPSG:{ext_wkid}") if extent else None,
         "description": clean(info.get("description")),
         "copyright": clean(info.get("copyrightText")),
     }
@@ -742,7 +750,7 @@ def load(p: Profile, con, sources: list[dict], work: Path,
         crs = max(counts, key=lambda c: (counts[c], c))
     for s in sources:
         if s["crs"] != crs:
-            s["projected_from"] = s["crs"]
+            s["projected_from"] = authority(s["crs"])
     # A fold column whose name a source already uses (Maine DEP's 2013 and
     # 2018 seagrass surveys have a text `Year`, its redemption centers a
     # `CATEGORY`) becomes source_<name>: the publisher's field stays as is.

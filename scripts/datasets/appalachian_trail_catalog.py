@@ -28,7 +28,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from catalog import BUCKET, CONTACT_EMAIL, PUBLIC_BASE, S3_ENDPOINT, SITE_URL  # noqa: E402
 from datasets import arcgis_catalog  # noqa: E402
-from datasets.appalachian_trail import CREDIT, PORTAL, PROFILE as LAYERS, THEMES  # noqa: E402
+from datasets.appalachian_trail import (ATC_MAP, ATC_POINTS_ITEM, CREDIT, PORTAL,  # noqa: E402
+                                        PROFILE as LAYERS, THEMES)
 
 PUBLIC_DATA = f"{PUBLIC_BASE}/appalachian-trail"
 CATALOG_ID = "appalachian-trail"
@@ -82,6 +83,30 @@ def terms(theme: str) -> dict:
     return TERMS
 
 
+# ATC's half-mile points: the Conservancy's own layer, from its public map.
+ATC_CREDIT = "Appalachian Trail Conservancy"
+ATC_TERMS = {
+    "attribution": ATC_CREDIT,
+    "license": {"rel": "license", "href": ATC_POINTS_ITEM, "type": "text/html",
+                "title": "The Appalachian Trail Conservancy's public layer (no licence stated): "
+                         "credit the Conservancy"},
+    "via": {"rel": "via", "href": ATC_MAP, "type": "text/html",
+            "title": "The Appalachian Trail Conservancy's public map, where the layer is shown"},
+    "providers": [
+        {"name": "Appalachian Trail Conservancy",
+         "description": "Publishes the official A.T. mileage as points every half mile from "
+                        "Springer Mountain.",
+         "url": "https://appalachiantrail.org/", "roles": ["producer", "licensor"]},
+        PROVIDERS[-1]],
+    "license_md": ("Credit the Appalachian Trail Conservancy. A public layer of the "
+                   "Conservancy's map; no licence is stated."),
+    "keyword": "Appalachian Trail", "sources": ATC_MAP}
+
+
+def layer_terms(theme: str, name: str) -> dict | None:
+    return ATC_TERMS if name == "half_mile_points" else None
+
+
 def theme_about(theme: str) -> str:
     return f"The Appalachian Trail's {THEMES[theme].lower()}"
 
@@ -92,10 +117,12 @@ def root_description(themes: list[dict], total: int) -> str:
         f"Service's layers for the trail, republished as GeoParquet and PMTiles: {total} "
         f"collections in {len(themes)} themes: the centerline, side trails, trail club sections "
         f"and the 500-foot buffer; shelters, campsites, privies, parking, vistas and bridges; "
-        f"and the land tracts the trail is managed through. Added here for measuring "
+        f"the land tracts the trail is managed through; the A.T. Communities; and the "
+        f"Appalachian Trail Conservancy's official half-mile points. Added here for measuring "
         f"distances along the trail: the route (the centerline joined, ordered from Springer "
-        f"Mountain to Katahdin, with miles) and each facility's trail mile. Otherwise columns "
-        f"and values unchanged, every layer in NAD83 (EPSG:4269). Credit: {CREDIT}.")
+        f"Mountain to Katahdin, in official A.T. miles) and each facility's trail mile. "
+        f"Otherwise columns and values unchanged, every layer in NAD83 (EPSG:4269). "
+        f"Credit: {CREDIT}.")
 
 
 def root_license_md(themes: list[dict]) -> str:
@@ -149,8 +176,11 @@ lengths or areas. Distances along the trail: trail/route has the centerline
 segments in order from Springer Mountain (seq) with mile_from and mile_to,
 and every facility has trail_mile and trail_offset_m (metres from the
 trail), so the distance between two shelters is the difference of their
-trail_mile. One line: ST_LineMerge(ST_Collect(list(geometry ORDER BY seq))).
-The GIS line is about 1.5% shorter than the trail's official length. The land tracts (lands/management_areas) name their owner;
+trail_mile. The miles are official A.T. miles: the route is cut at the
+Appalachian Trail Conservancy's half-mile points (trail/half_mile_points), so
+they match the guidebooks; length_m is a row's length on the GIS line, which
+is about 1.5% shorter. One line: ST_LineMerge(ST_Collect(list(geometry ORDER
+BY seq))). The land tracts (lands/management_areas) name their owner;
 the park writes PRIVATE for private individuals. Source: {PORTAL}.
 Credit: {CREDIT}.
 
@@ -160,7 +190,7 @@ Credit: {CREDIT}.
 PROFILE = arcgis_catalog.CatalogProfile(
     layers=LAYERS, state="Appalachian Trail", catalog_id=CATALOG_ID, title=TITLE, terms=terms,
     theme_about=theme_about, root_description=root_description,
-    root_license_md=root_license_md, root_agents_md=root_agents_md,
+    root_license_md=root_license_md, root_agents_md=root_agents_md, layer_terms=layer_terms,
     region=[-84.8, 34.4, -68.5, 46.4],
     example=(-77.73, 39.325, "EPSG:4269", 0.02,
              "within about 2 km (0.02 degree) of Harpers Ferry, West Virginia (EPSG:4269)"))
