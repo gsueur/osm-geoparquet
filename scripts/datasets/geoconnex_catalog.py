@@ -245,6 +245,7 @@ COLUMN_DOCS = {
     "geometry": "Geometry, lon/lat (OGC:CRS84)",
     "huc": "Hydrologic unit code",
     "pwsid": "Public water system id (EPA SDWIS)",
+    "eco_code": "EPA Level III ecoregion code (1 to 85)",
     # mainstems
     "featuretype": "HY_Features types of the river",
     "downstream_mainstem_id": "URI of the river this one flows into; empty at the sea or a sink",
