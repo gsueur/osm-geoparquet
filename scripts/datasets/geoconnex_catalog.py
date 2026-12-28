@@ -92,7 +92,7 @@ UPSTREAM_SITEMAPS = {
     "hu02": "ref:hu02", "hu04": "ref:hu04", "hu06": "ref:hu06", "hu08": "ref:hu08",
     "hu10": "ref:hu10", "hu12": "ref:hu12", "principal_aquifers": "ref:princi_aq",
     "national_aquifers": "ref:nat_aq", "hydrogeologic_regions": "ref:sec_hydrg_reg",
-    "water_systems": "ref:pws",
+    "water_systems": "ref:pws", "ecoregions_level3": "ref:ecoregions_level3",
 }
 
 
@@ -142,7 +142,7 @@ GROUPS = {
         "Reference features",
         "The features Geoconnex curates as the common reference for US water data: rivers "
         "from head to outlet with their network, stream gages, dams, watersheds HU02 to "
-        "HU12, aquifers, hydrogeologic regions and public water systems, each with the "
+        "HU12, aquifers, hydrogeologic regions, public water systems and EPA Level III ecoregions, each with the "
         "attributes its source publishes."),
     "providers": (
         "Features published by data providers",
@@ -175,6 +175,9 @@ REFERENCE_DOCS = {
                              "United States (2018 data release).",
     "water_systems": "Public water system service areas, keyed by the EPA Safe Drinking Water "
                      "Information System id.",
+    "ecoregions_level3": "EPA Level III ecoregions of the conterminous United States (85 "
+                         "regions), keyed by their EPA code; the description names the North "
+                         "American Level II and Level I ecoregions each belongs to.",
 }
 # Providers: Geoconnex sitemap -> (title, description).
 PROVIDER_DOCS = {
@@ -594,7 +597,7 @@ def build_root(layers: dict, source: dict, span: list[str], updated: str) -> dic
             f"This republishes it as GeoParquet that reads fast over HTTP: {n_ref} reference "
             "layers with their full attributes (852,673 rivers head to outlet with their "
             "network, stream gages, dams, watersheds HU02 to HU12, aquifers, public water "
-            f"systems) and {len(layers) - n_ref} files of the features data providers publish "
+            f"systems, ecoregions) and {len(layers) - n_ref} files of the features data providers publish "
             "(4.6 million Water Quality Portal and USGS monitoring sites, GNIS, state gages, "
             "HUC12 pour points). One file per layer or source, Hilbert-sorted with a "
             "bbox covering and row groups of at most 4 MiB: a small bbox reads a few MB. "

@@ -204,10 +204,15 @@ This data is packaged and hosted by Geomermaids:
 """
 
 
+# Layers broken upstream for weeks (Profile.broken): still tried each run.
+BROKEN = {
+    "pfas_soil_sample_locations": "DEP's PFAS soil sample layer has been empty since 2026-11-19",
+}
+
 PROFILE = arcgis_layers.Profile(
     name="maine", public=PUBLIC, layers_csv=LAYERS_CSV, servers=SERVERS, themes=THEMES,
     colors=COLORS, outline=OUTLINE, outline_crs="EPSG:26919", theme_title=theme_title,
-    attribution=attribution, tile_max_zoom=TILE_MAX_ZOOM)
+    attribution=attribution, tile_max_zoom=TILE_MAX_ZOOM, broken=BROKEN)
 
 
 def layers() -> list[dict]:

@@ -1207,7 +1207,11 @@ def main(p: Profile, doc: str) -> None:
     if args.cmd == "upstream":
         src = upstream(p, args.layer)
         for k, v in src.items():
-            if v.get("error"):
+            if v.get("error") and k in p.broken:
+                # Known (Profile.broken): reported, not counted as unreachable,
+                # so it does not turn the run red.
+                print(f"still broken upstream, left out: {k}: {v['error']}", file=sys.stderr)
+            elif v.get("error"):
                 print(f"unreachable, left out: {k}: {v['error']}", file=sys.stderr)
         print(json.dumps({k: {x: v[x] for x in ("fingerprint", "last_modified", "count")}
                           for k, v in src.items() if not v.get("error")}, indent=2))

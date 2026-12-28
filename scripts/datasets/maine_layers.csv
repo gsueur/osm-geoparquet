@@ -283,8 +283,6 @@ invasive_plant_infestations,dep,Invasive Aquatic Plant Infestations,Lake_Vulnera
 lake_access,dep,Lake Access Points,Lake_Vulnerability_Analysis_AGOL,2,,,dep,,,
 lake_invasive_risk,dep,Lakes: Risk Score for Invasive Aquatic Species,Lake_Vulnerability_Analysis_AGOL,3,,,dep,,,
 land_licensing_points,dep,Land Licensing Points,Land_Licensing,1,,,dep,,,
-algae_samples,dep,Biomonitoring: Algae Samples,MaineDEP_Biomonitoring_Stations,0,,,dep,,,
-wetland_stations,dep,Biomonitoring: Wetland Stations,MaineDEP_Biomonitoring_Stations,2,,,dep,,,
 biomonitoring_sites,dep,Biomonitoring Sites,MaineDEP_Biomonitoring_Stations,3,,,dep,,,
 biomonitoring_drainages,dep,Biomonitoring Drainages,MaineDEP_Biomonitoring_Stations,4,,,dep,,,
 egad_sites,dep,"EGAD Sites, All Types",MaineDEP_EGAD_Site_Types,54,,,dep,,,

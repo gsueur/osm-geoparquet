@@ -198,10 +198,19 @@ This data is packaged and hosted by Geomermaids:
 """
 
 
+# Layers broken upstream for weeks: still tried each run, published once
+# they build, their failure kept out of failed.json (Profile.broken).
+BROKEN = {
+    "tsunami_hazard_area": "DNR's query answers HTTP 500 for the full-resolution polygon",
+    "tsunami_inundation_alaska_m9_2": "DNR's query answers HTTP 500 for one polygon of more "
+                                      "than 1.4 million vertices",
+    "roadway_data_shoulders": "WSDOT's service returns its 35,284 shoulders without a geometry",
+}
+
 PROFILE = arcgis_layers.Profile(
     name="wa", public=PUBLIC, layers_csv=LAYERS_CSV, servers=SERVERS, themes=THEMES,
     colors=COLORS, outline=OUTLINE, outline_crs=CRS, theme_title=theme_title,
-    attribution=attribution, crs=CRS,
+    attribution=attribution, crs=CRS, broken=BROKEN,
     join_on={"shorezone_inventory": "UNIT_ID"},
     # The 3.3 million parcels: from zoom 12 in tiles of up to 4 MB, with the
     # parcel number, the site address and the Department of Revenue land use
