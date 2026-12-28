@@ -1,6 +1,7 @@
 {
   "name": "nfhl",
   "private": true,
+  "type": "module",
   "devDependencies": {
     "cf": "^1.4.0",
     "typescript": "^7.1.2",
