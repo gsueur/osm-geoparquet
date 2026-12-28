@@ -35,7 +35,7 @@ Each collection lists its regions as STAC assets (`data-<iso>`, `application/vnd
 
 ### catalog.geomermaids.com
 
-One front door for every dataset catalog: a root catalog with a child link to each dataset catalog on parquetry (by absolute URL, nothing copied), and portolan-browser over it. `scripts/catalog_root.py` renders the root (rerun it when a dataset is added); `catalog-site/build.sh` builds the browser at a pinned commit and the root into `catalog-site/public/`, which is not committed. Deploy: `bash catalog-site/build.sh && (cd catalog-site && npx wrangler deploy)`.
+One front door for every dataset catalog: a root catalog with a child link to each dataset catalog on parquetry (by absolute URL, nothing copied), and portolan-browser over it. `scripts/catalog_root.py` renders the root (rerun it when a dataset is added); `catalog-site/build.sh` builds the browser at a pinned commit and the root into `catalog-site/public/`, which is not committed. Deploy: `bash catalog-site/build.sh && (cd catalog-site && npm ci && cf deploy)`.
 
 ### The dataset index
 
@@ -98,7 +98,7 @@ Alaska Native and Native Hawaiian areas, Alaska Native Regional Corporations,
 tribal subdivisions, tribal census tracts and block groups). Portolan catalog at
 `https://parquetry.geomermaids.com/census/catalog/catalog.json`
 (`scripts/datasets/census_catalog.py`); page at census.geomermaids.com
-(`census/`, deployed with wrangler like `nfhl/`).
+(`census/`, deployed with `cf deploy` like `nfhl/`).
 
 American Community Survey 5-year estimates, 2020-2024 (`scripts/datasets/acs.py`,
 workflow `dataset-acs.yml`, checked weekly against the Summary File's
@@ -832,6 +832,16 @@ Publishing is split in two stages so several machines can build parts of the sam
 - `--stage finalize` checks the staging folder is complete (every region in `data/admin_regions.geojson` has a manifest listing all 16 themes with no failures, and every claimed parquet exists), then syncs `latest/`, writes `ATTRIBUTION.txt` and writes `snapshots.json`. It refuses a date older than the published one. Nothing goes live until this passes.
 
 The default (`--stage all`) does both, which is what a single-machine run wants.
+
+## Deploying the Workers
+
+The seven Workers (`api/`, `files/`, `site/`, `catalog-site/`, `census/`, `gmwid/`, `nfhl/`) deploy with the Cloudflare CLI, `cf`. Each folder has a `cloudflare.config.ts` (name, entry point, R2 binding, custom domain) and, for the static sites, a `wrangler.config.ts` holding the assets folder; `cf` builds with the Wrangler bundler pinned in the folder's `package.json`.
+
+```bash
+(cd nfhl && npm ci && cf deploy)
+```
+
+`catalog-site/` runs `build.sh` first (see above). The old `wrangler.jsonc` files stay until every Worker has been deployed once with `cf`; `cf` ignores them.
 
 ## Nightly build on GitHub Actions
 

@@ -4,7 +4,7 @@
 # browser version): the pinned commit makes the build reproducible, so each
 # deploy builds it. To take a new browser version, change BROWSER_SHA.
 #
-#   bash catalog-site/build.sh && (cd catalog-site && npx wrangler deploy)
+#   bash catalog-site/build.sh && (cd catalog-site && npm ci && cf deploy)
 #
 # Needs git, Node 20+ and network. The checkout and node_modules go to a
 # temporary directory on the internal disk, removed on exit.

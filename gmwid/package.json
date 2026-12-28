@@ -1,0 +1,14 @@
+{
+  "name": "gmwid",
+  "private": true,
+  "devDependencies": {
+    "cf": "^1.4.0",
+    "typescript": "^7.1.2",
+    "wrangler": "^4.177.0"
+  },
+  "scripts": {
+    "deploy": "cf deploy",
+    "dev": "cf dev",
+    "build": "cf build"
+  }
+}
