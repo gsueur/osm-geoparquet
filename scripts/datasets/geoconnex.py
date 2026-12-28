@@ -30,7 +30,7 @@ Each reference layer comes from where its attributes are complete:
               length, drainage area or downstream link)
   gages, dams, the three aquifer layers
               reference.geoconnex.us, OGC API Features, paged
-  hu02..hu12, water_systems
+  hu02..hu12, water_systems, ecoregions_level3
               the sitemap files (the API answers 500 on HU12 polygons; name
               and URI are what the files have)
 
@@ -95,7 +95,12 @@ EXPORT_LAYERS = {         # layer -> sitemap file
     "hu02": "ref:hu02", "hu04": "ref:hu04", "hu06": "ref:hu06",
     "hu08": "ref:hu08", "hu10": "ref:hu10", "hu12": "ref:hu12",
     "water_systems": "ref:pws",
+    "ecoregions_level3": "ref:ecoregions_level3",
 }
+# The code each export layer's URI ends with, and whether its sitemap
+# description is worth keeping (the ecoregions' names their Level II and I).
+EXPORT_CODES = {"water_systems": "pwsid", "ecoregions_level3": "eco_code"}
+EXPORT_DESCRIBED = {"ecoregions_level3"}
 LABELS = {
     "mainstems": "Rivers: mainstems, head to outlet",
     "gages": "Stream gages",
@@ -110,6 +115,7 @@ LABELS = {
     "national_aquifers": "National aquifers",
     "hydrogeologic_regions": "Secondary hydrogeologic regions",
     "water_systems": "Public water systems",
+    "ecoregions_level3": "EPA Level III ecoregions",
 }
 # Census layers duplicate what GAUL and the Census publish; not republished.
 SKIPPED_SITEMAPS = {"ref:states", "ref:counties", "ref:places", "ref:cbsa", "ref:ua10", "ref:aiannh",
@@ -143,6 +149,7 @@ TILES = {
     "national_aquifers": (0, 12, ["aq_name", "nat_aqfr_cd"], True, []),
     "hydrogeologic_regions": (0, 12, ["id", "shr", "geologicpr", "subprovinc"], True, []),
     "water_systems": (0, 12, ["pwsid", "name"], True, []),
+    "ecoregions_level3": (0, 12, ["eco_code", "name"], True, []),
 }
 # General USGS products, not water features: no tiles here.
 NOT_TILED = {"usgs_gnis", "usgs_sciencebase"}
@@ -338,11 +345,12 @@ def load_reference(con: duckdb.DuckDBPyConnection, work: Path) -> dict[str, str]
                 con.execute(f"ALTER TABLE ref_{layer} ALTER {c} TYPE DOUBLE USING TRY_CAST({c} AS DOUBLE)")
 
     for layer, sitemap in EXPORT_LAYERS.items():
-        code = "huc" if layer.startswith("hu") else "pwsid"
+        code = EXPORT_CODES.get(layer, "huc")
+        described = "feature_description AS description," if layer in EXPORT_DESCRIBED else ""
         con.execute(f"""
             CREATE TABLE ref_{layer} AS
             SELECT "@id" AS uri, regexp_extract("@id", '/([^/]+)$', 1) AS {code},
-                   feature_name AS name, geometry::GEOMETRY AS geom
+                   feature_name AS name, {described} geometry::GEOMETRY AS geom
             FROM read_parquet('{sitemap_file(work, sitemap)}')""")
         origin[layer] = f"{SUMMONED}/{sitemap}.parquet"
     return origin

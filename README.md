@@ -315,7 +315,7 @@ The Maine GeoLibrary (`scripts/datasets/maine.py`, workflow
 one PMTiles archive per statewide vector layer, 240 layers in 7 themes
 (boundaries and parcels, places, land, habitat, marine, coast, geology), read
 page by page from the GeoLibrary's ArcGIS Online feature services, the rows
-checked against each service's count, and 72 layers in an eighth, `dep`: the
+checked against each service's count, and 70 layers in an eighth, `dep`: the
 Maine Department of Environmental Protection's own map services on
 gis.maine.gov (sites and spills, tanks, landfills, wastewater discharges,
 PFAS, water quality assessment and classification, lakes, biomonitoring,
@@ -738,8 +738,8 @@ under `https://parquetry.geomermaids.com/geoconnex/latest/` in two folders.
 `reference/` holds one file per reference layer with its full attributes:
 852,673 mainstem rivers (head to outlet, length, drainage area, downstream
 river) from the `ref_rivers` release, gages, dams and the aquifer layers
-from reference.geoconnex.us, and HU02 to HU12 watersheds and public water
-systems from Geoconnex's export. `providers/` holds one file per source
+from reference.geoconnex.us, and HU02 to HU12 watersheds, public water
+systems and EPA Level III ecoregions from Geoconnex's export. `providers/` holds one file per source
 Geoconnex harvests (Water Quality Portal sites, USGS monitoring locations,
 GNIS, state gages, aquatic barriers...), their columns unchanged.
 Geoconnex publishes that export as one unsorted 3.9 GB file with row groups
