@@ -94,6 +94,7 @@ COVERS = {
     "or": "Oregon, United States",
     "vt": "Vermont, United States",
     "ri": "Rhode Island, United States",
+    "ct": "Connecticut, United States",
     "appalachian-trail": "Appalachian Trail, Georgia to Maine, United States",
     "pacific-crest-trail": "Pacific Crest Trail, California, Oregon and Washington, United States",
     "continental-divide-trail": "Continental Divide Trail, New Mexico to Montana, United States",
