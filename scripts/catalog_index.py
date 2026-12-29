@@ -135,16 +135,35 @@ def fetch(url: str, stamp: str) -> dict:
     raise AssertionError
 
 
-def walk(prefixes: list[str]) -> list[dict]:
+def walk(prefixes: list[str], unpublished: set[str]) -> list[dict]:
     """Every collection below the catalogs, in the catalogs' order, with the
     titles of the catalogs above it."""
     stamp = str(int(time.time()))
     out, seen = [], set()
     level = [(catalog_root.child_url(p), p, []) for p in prefixes]
+
+    def first(x: tuple) -> dict | None:
+        """A dataset's catalog, None while it is registered but not yet
+        published: its workflow's first run writes it. A catalog that was
+        published and is gone still stops the build, in shrunk()."""
+        try:
+            return fetch(x[0], stamp)
+        except RuntimeError as e:
+            if isinstance(e.__cause__, urllib.error.HTTPError) and e.__cause__.code == 404:
+                print(f"  not published yet: {x[1]}")
+                unpublished.add(x[1])
+                return None
+            raise
+
     with ThreadPoolExecutor(READERS) as pool:
+        top = True
         while level:
             nxt = []
-            for (url, prefix, above), doc in zip(level, pool.map(lambda x: fetch(x[0], stamp), level)):
+            docs = pool.map(first if top else lambda x: fetch(x[0], stamp), level)
+            top = False
+            for (url, prefix, above), doc in zip(level, docs):
+                if doc is None:
+                    continue
                 if doc["type"] == "Collection":
                     out.append({"url": url, "prefix": prefix, "above": above, "doc": doc})
                     continue
@@ -436,12 +455,13 @@ def build(dest: Path, *, allow_drop: bool) -> None:
     if bad := uncovered():
         sys.exit("\n".join(bad))
     prefixes = [p for p, _, _ in catalog_root.DATASETS]
-    rows = [row(c) for c in walk(prefixes)]
+    unpublished: set[str] = set()
+    rows = [row(c) for c in walk(prefixes, unpublished)]
     unique_refs(rows)
     before, now = published(), {r["ref"] for r in rows}
     for ref in sorted(before - now):
         print(f"  gone: {ref}")
-    if bad := problems(rows, prefixes):
+    if bad := problems(rows, [p for p in prefixes if p not in unpublished]):
         sys.exit("\n".join(bad[:40]))
     if (bad := shrunk(before, now)) and not allow_drop:
         sys.exit("\n".join([*bad, "not written (--allow-drop if it is meant)"]))
