@@ -841,7 +841,7 @@ The seven Workers (`api/`, `files/`, `site/`, `catalog-site/`, `census/`, `gmwid
 (cd nfhl && npm ci && cf deploy)
 ```
 
-`catalog-site/` runs `build.sh` first (see above). The old `wrangler.jsonc` files stay until every Worker has been deployed once with `cf`; `cf` ignores them.
+`catalog-site/` runs `build.sh` first (see above).
 
 ## Nightly build on GitHub Actions
 
