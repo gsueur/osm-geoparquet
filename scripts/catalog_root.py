@@ -114,6 +114,10 @@ DATASETS = [
            "owner names), E911 address points and roads, the towns' zoning maps, VTrans' "
            "traffic counts and bridges, BioFinder, wetlands, geology and soils and the "
            "broadband status, checked weekly.", SITE),
+    ("ri", "Rhode Island's statewide layers from RIGIS: E-911 address points and roads, "
+           "municipal zoning and land use, conservation lands, wetlands and soils, the coast "
+           "of Narragansett Bay, storm surge and sea level rise and RIPTA's bus routes, "
+           "checked weekly.", SITE),
     ("appalachian-trail", "The Appalachian National Scenic Trail from the National Park Service: "
                           "the centerline, side trails and club sections, shelters, campsites, "
                           "privies, parking, vistas and bridges, the trail's land tracts, and "
