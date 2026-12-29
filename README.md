@@ -502,6 +502,27 @@ collections say so. Portolan catalog at
 `https://parquetry.geomermaids.com/vt/catalog/catalog.json`
 (`scripts/datasets/vt_catalog.py`), one sub-catalog per theme.
 
+Rhode Island (`scripts/datasets/ri.py`, workflow `dataset-ri.yml`, checked
+weekly) sits under `https://parquetry.geomermaids.com/ri/<theme>/`: one
+GeoParquet file and one PMTiles archive per statewide vector layer, 138 files
+in 13 themes (boundaries, districts and zoning; E-911 addresses, roads and
+emergency services; transportation; water, wetlands and groundwater; the
+coast and Narragansett Bay; flooding, storm surge and sea level rise;
+habitat; land use, land cover and forests; conservation lands and
+recreation; geology and soils; utilities, energy and waste; historic sites;
+communities), read from the ArcGIS services listed on RIGIS (rigis.org, the
+Rhode Island Geographic Information System, hosted by URI's Environmental
+Data Center) the same way as the other states'. Every layer is in NAD83 /
+Rhode Island (EPSG:3438, US survey feet). RIGIS publishes no statewide
+parcels. Left out: copies of national datasets published elsewhere (Census,
+NWI, WBD, NOAA's shoreline, NGS benchmarks), the statewide building
+footprints (USA Structures covers them), the contours (3DEP covers them),
+older editions, the 2010-2014 broadband programme's layers, imagery tile
+services, map sheet indexes and three local layers. Terms: the RIGIS licence
+agreement, layers as is, acknowledge both RIGIS and the layer's producer.
+Portolan catalog at `https://parquetry.geomermaids.com/ri/catalog/catalog.json`
+(`scripts/datasets/ri_catalog.py`), one sub-catalog per theme.
+
 The Appalachian National Scenic Trail (`scripts/datasets/appalachian_trail.py`,
 workflow `dataset-appalachian-trail.yml`, checked weekly) sits under
 `https://parquetry.geomermaids.com/appalachian-trail/<theme>/`: one GeoParquet
