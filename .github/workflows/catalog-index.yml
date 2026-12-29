@@ -42,6 +42,7 @@ on:
       - dataset-pacific-crest-trail
       - dataset-padus
       - dataset-ri
+      - dataset-ct
       - dataset-schools
       - dataset-sentinel2
       - dataset-structures

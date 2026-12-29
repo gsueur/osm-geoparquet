@@ -523,6 +523,27 @@ agreement, layers as is, acknowledge both RIGIS and the layer's producer.
 Portolan catalog at `https://parquetry.geomermaids.com/ri/catalog/catalog.json`
 (`scripts/datasets/ri_catalog.py`), one sub-catalog per theme.
 
+Connecticut (`scripts/datasets/ct.py`, workflow `dataset-ct.yml`, checked
+weekly) sits under `https://parquetry.geomermaids.com/ct/<theme>/`: one
+GeoParquet file and one PMTiles archive per statewide vector layer, 130 files
+in 12 themes (boundaries; parcels and assessor records; roads, transit and
+highway assets; water, watersheds and water quality; the coast and Long
+Island Sound; hurricanes and erosion; habitat and wildlife; open space,
+trails and boat launches; geology and soils; drainage, sewers and regulated
+sites; communities, environmental justice and housing; broadband), read from
+the ArcGIS services of DEEP, CTDOT and the CT GIS Office listed on the CT
+Geodata Portal (geodata.ct.gov) the same way as the other states'. Every
+layer is in NAD83(2011) / Connecticut (EPSG:6434, US survey feet). The
+statewide parcels carry the towns' assessor (CAMA) records without the owner
+names and mailing addresses. Left out: UConn's crash repository extracts,
+CTDOT's basemap map service, copies of national datasets published elsewhere
+(Census districts and ACS, NWI, WBD), building footprints and impervious
+surfaces, the contours and steep slopes (3DEP covers them), older editions,
+and the historic resources and districts (CC BY-NC-ND). Terms: most layers
+CC0 1.0, the others with no licence but their publisher's disclaimer.
+Portolan catalog at `https://parquetry.geomermaids.com/ct/catalog/catalog.json`
+(`scripts/datasets/ct_catalog.py`), one sub-catalog per theme.
+
 The Appalachian National Scenic Trail (`scripts/datasets/appalachian_trail.py`,
 workflow `dataset-appalachian-trail.yml`, checked weekly) sits under
 `https://parquetry.geomermaids.com/appalachian-trail/<theme>/`: one GeoParquet

@@ -114,6 +114,10 @@ DATASETS = [
            "owner names), E911 address points and roads, the towns' zoning maps, VTrans' "
            "traffic counts and bridges, BioFinder, wetlands, geology and soils and the "
            "broadband status, checked weekly.", SITE),
+    ("ct", "Connecticut's statewide layers from the CT Geodata Portal: parcels with their "
+           "assessor records (no owner names), CTDOT's roads, speed limits, transit and drainage "
+           "network, DEEP's water quality, watersheds, coast of Long Island Sound, habitats, "
+           "geology and open space, and the broadband data, checked weekly.", SITE),
     ("ri", "Rhode Island's statewide layers from RIGIS: E-911 address points and roads, "
            "municipal zoning and land use, conservation lands, wetlands and soils, the coast "
            "of Narragansett Bay, storm surge and sea level rise and RIPTA's bus routes, "
