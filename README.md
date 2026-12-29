@@ -841,7 +841,7 @@ The seven Workers (`api/`, `files/`, `site/`, `catalog-site/`, `census/`, `gmwid
 (cd nfhl && npm ci && cf deploy)
 ```
 
-`catalog-site/` runs `build.sh` first (see above).
+`catalog-site/` runs `build.sh` first (see above). `site/` keeps a `wrangler.jsonc` too: Cloudflare's Git integration builds that Worker on every push with Wrangler, which doesn't read `cloudflare.config.ts`.
 
 ## Nightly build on GitHub Actions
 
