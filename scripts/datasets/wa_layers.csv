@@ -530,7 +530,6 @@ game_management_units_lines,wildlife,Game Management Units (Lines) 2026,MapServi
 game_management_units_polygons,wildlife,Game Management Units (Polygons) 2026,MapServices/SharedReferenceLayers,0,,,wdfw,,,
 game_reserve,wildlife,Game Reserve,MapServices/SharedReferenceLayers,20,,,wdfw,,,
 game_reserve_boundary,wildlife,Game Reserve Boundary,MapServices/SharedReferenceLayers,19,,,wdfw,,,
-high_resolution_change_detection,wildlife,High Resolution Change Detection,MapServices/WDFWGeospatialOpenDataCollection,1,,,wdfw,,,
 moose_areas_polygons,wildlife,Moose Areas (Polygons) 2026,MapServices/SharedReferenceLayers,5,,,wdfw,,,
 mountain_goat_areas_lines,wildlife,Mountain Goat Areas (Lines) 2026,MapServices/SharedReferenceLayers,10,,,wdfw,,,
 mountain_goat_areas_polygons,wildlife,Mountain Goat Areas (Polygons) 2026,MapServices/SharedReferenceLayers,4,,,wdfw,,,
