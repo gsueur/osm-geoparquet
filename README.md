@@ -41,6 +41,10 @@ One front door for every dataset catalog: a root catalog with a child link to ea
 
 `https://parquetry.geomermaids.com/index/` lists every dataset of those catalogs, one row each: `datasets.parquet` (what it is, the place it covers, its columns, its file, its guide), `parts.parquet` (the files of the datasets split by county, state or country) and `datasets.json` (both, for programs that do not read Parquet). `scripts/catalog_index.py` builds it from the published catalogs, and the `catalog-index` workflow reruns it after every publish. A new `dataset-*` workflow must be added to that workflow's list, and a new catalog to `COVERS` in the script; the build and CI fail until they are. Try a search with `python scripts/catalog_index.py search out/index "flood zones los angeles"`.
 
+### Status page
+
+`https://catalog.geomermaids.com/status/` shows every publishing workflow: its last 10 runs, its last success, when its data last changed, and the layers that failed in its last run with how many runs in a row each has failed. The page (`catalog-site/status/`) reads `https://parquetry.geomermaids.com/status/status.json` when it opens. `scripts/status.py` builds that file from the GitHub API, each dataset's `_files/<name>.json` and the `_status/<name>.json` the ArcGIS builder publishes. The `status` workflow reruns it after every publish and hourly. It also keeps one GitHub issue (label `catalog-health`) per workflow that has failed 3 runs in a row, and closes it on the next green run. Like `catalog-index`, it must list every `dataset-*` workflow; `catalog_index.py check` fails until it does.
+
 ### Schema 0.5.0
 
 - A closed way in `power` or `aeroways` is one row. Until 0.4.0 `osmium export` wrote it twice, as a LineString and as the polygon built from it, so every substation, solar panel, hangar and apron was counted twice (a fifth of the rows of both themes in Texas). It is now the polygon, or the line when the tags are linear (`power=line/minor_line/cable`, runways, taxiways).

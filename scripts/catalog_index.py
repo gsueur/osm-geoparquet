@@ -560,15 +560,16 @@ def search(tree: Path, query: str, limit: int = 8) -> list[tuple[float, dict, li
 
 def check() -> int:
     """Every catalog has its place in COVERS, and every workflow that publishes
-    one is a workflow the index follows."""
+    one is a workflow the index and the status page follow."""
     folder = REPO / ".github" / "workflows"
     names = {m[1].strip() for f in folder.glob("*.yml") if f.name.startswith("dataset-") or f.name == "nightly.yml"
              if (m := re.search(r"^name:(.*)$", f.read_text(), re.M))}
-    text = (folder / "catalog-index.yml").read_text()
-    listed = set(re.findall(r"^      - ([\w-]+)$", text.split("workflows:")[1].split("types:")[0], re.M))
     bad = uncovered()
-    bad += [f"catalog-index.yml does not follow {n}" for n in sorted(names - listed)]
-    bad += [f"catalog-index.yml follows {n}, which does not exist" for n in sorted(listed - names)]
+    for follower in ("catalog-index.yml", "status.yml"):
+        text = (folder / follower).read_text()
+        listed = set(re.findall(r"^      - ([\w-]+)$", text.split("workflows:")[1].split("types:")[0], re.M))
+        bad += [f"{follower} does not follow {n}" for n in sorted(names - listed)]
+        bad += [f"{follower} follows {n}, which does not exist" for n in sorted(listed - names)]
     print("\n".join(bad) or f"{len(COVERS)} catalogs, {len(names)} publishing workflows, all known")
     return int(bool(bad))
 

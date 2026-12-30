@@ -945,6 +945,28 @@ class Publisher:
             self.copy(f"_files/{self.p.name}.json", "Cache-Control: public, max-age=300")
 
 
+def write_status(p: Profile, out: Path, public: str, failed: dict[str, str],
+                 deferred: list[str]) -> None:
+    """_status/<name>.json, read by the status page (scripts/status.py): the
+    layers that failed in this run, each with the number of runs in a row it
+    has failed and since when, counted from the published copy. A layer left
+    for the next run by the time budget keeps its count."""
+    prev = get_json(f"{public}/_status/{p.name}.json", {}).get("layers", {})
+    now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    run = os.environ.get("GITHUB_RUN_ID")
+    layers = {}
+    for k, err in sorted(failed.items()):
+        before = prev.get(k, {})
+        layers[k] = {"error": err[:500], "streak": before.get("streak", 0) + 1,
+                     "since": before.get("since", now), "broken": k in p.broken}
+    layers.update({k: prev[k] for k in deferred if k in prev and k not in layers})
+    doc = {"name": p.name, "at": now, "layers": layers,
+           "run": run and f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/"
+                          f"{os.environ.get('GITHUB_REPOSITORY', '')}/actions/runs/{run}"}
+    (out / "_status").mkdir(exist_ok=True)
+    (out / "_status" / f"{p.name}.json").write_text(json.dumps(doc, indent=1) + "\n")
+
+
 def build(p: Profile, work: Path, out: Path, *, public: str, only: list[str] | None,
           force: bool, no_tiles: bool, max_minutes: float | None = None, workers: int = 1,
           publish: str | None = None) -> None:
@@ -1170,9 +1192,10 @@ def build(p: Profile, work: Path, out: Path, *, public: str, only: list[str] | N
     known = {k: v for k, v in failed.items() if k in p.broken}
     (out / "failed.json").write_text(
         json.dumps({k: v for k, v in failed.items() if k not in known}, indent=2) + "\n")
+    write_status(p, out, public, failed, deferred)
     if publisher:
         publisher.meta([f"{t}/{f}" for t in by_theme for f in ("_manifest.json", "ATTRIBUTION.txt")]
-                       + ["index.json", "snapshots.json", "_source.json"])
+                       + ["index.json", "snapshots.json", "_source.json", f"_status/{p.name}.json"])
     if deferred:
         print(f"  time budget of {max_minutes:.0f} min reached: {len(deferred)} layers left for "
               f"the next run: {', '.join(deferred)}", flush=True)
