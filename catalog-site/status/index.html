@@ -70,6 +70,12 @@
   details li { margin: 0 0 8px; font-size: 13px; }
   details li code { font-weight: 600; }
   details li span { display: block; color: var(--ink-2); word-break: break-word; }
+  .tag { display: inline-block; border-radius: 4px; padding: 0 6px; font-size: 12px; font-weight: 600; margin-left: 4px; }
+  .tag.q { color: var(--warning); background: var(--warning-bg); }
+  .tag.r { color: var(--critical); background: var(--critical-bg); }
+  .tag.b { color: var(--ink-2); background: var(--surface); }
+  details li pre { margin: 4px 0 0; padding: 6px 8px; background: var(--surface); border-radius: 4px;
+                   font-size: 12px; white-space: pre-wrap; word-break: break-all; }
   .dash { color: var(--ink-3); }
   .empty { padding: 32px; text-align: center; color: var(--ink-2); }
   footer { margin-top: 28px; color: var(--ink-2); font-size: 13px; }
@@ -87,6 +93,7 @@
     <button type="button" data-filter="all" aria-pressed="true">All</button>
     <button type="button" data-filter="problems" aria-pressed="false">Needs attention</button>
     <button type="button" data-filter="layers" aria-pressed="false">With failed layers</button>
+    <button type="button" data-filter="retire" aria-pressed="false">To retire</button>
     <input type="search" id="q" placeholder="Filter by name or prefix" aria-label="Filter by name or prefix">
   </div>
   <div class="wrap">
@@ -108,8 +115,9 @@
   </div>
   <footer>
     <p><b>Failing</b>: the last run failed. <b>Stale</b>: no green run in twice the workflow's schedule.
-       <b>Failed layers</b>: layers left as last published, with how many runs in a row each has failed;
-       a layer on the broken list fails upstream for weeks and does not fail the run.</p>
+       <b>Failed layers</b>: layers left as last published, with how many runs in a row each has failed.
+       A layer on the broken list, or in <b>quarantine</b> (failed 3 runs in a row, now asked once a run),
+       does not fail the run. <b>To retire</b>: in quarantine and gone upstream (404, no such layer).</p>
     <p>Refreshed after every run and hourly. Source: <a id="json" href="#">status.json</a>,
        <a id="repo" href="#">the build workflows</a>.</p>
   </footer>
@@ -157,11 +165,19 @@ function runs(list) {
 function layers(w) {
   const entries = Object.entries(w.failed_layers || {}).sort((a, b) => b[1].streak - a[1].streak);
   if (!entries.length) return '<span class="dash">-</span>';
-  const broken = entries.every(([, v]) => v.broken);
+  const retire = w.retire || {};
+  const quiet = entries.every(([k, v]) => (v.broken || v.quarantined) && !retire[k]);
   const items = entries.map(([k, v]) =>
     `<li><code>${esc(k)}</code> · ${v.streak} run${v.streak > 1 ? "s" : ""} in a row since ${esc(v.since.slice(0, 10))}` +
-    `${v.broken ? " · broken list" : ""}<span>${esc(v.error)}</span></li>`).join("");
-  return `<details class="${broken ? "quiet" : ""}"><summary>${entries.length} layer${entries.length > 1 ? "s" : ""}</summary><ul>${items}</ul></details>`;
+    (v.broken ? '<span class="tag b">broken list</span>' : "") +
+    (v.quarantined ? '<span class="tag q">quarantine</span>' : "") +
+    (retire[k] ? '<span class="tag r">to retire</span>' : "") +
+    `<span>${esc(v.error)}</span>` +
+    (retire[k] ? `<span>Gone upstream. Remove its row from the layers CSV, then delete:</span><pre>${retire[k].map(esc).join("\n")}</pre>` : "") +
+    "</li>").join("");
+  const n = entries.length, r = Object.keys(retire).length;
+  const label = `${n} layer${n > 1 ? "s" : ""}${r ? `, ${r} to retire` : ""}`;
+  return `<details class="${quiet ? "quiet" : ""}"><summary>${label}</summary><ul>${items}</ul></details>`;
 }
 function last(w) {
   const r = w.runs[0];
@@ -170,7 +186,10 @@ function last(w) {
 function render() {
   const q = query.trim().toLowerCase();
   const rows = data.workflows
-    .filter(w => filter === "all" || (filter === "problems" ? w.health !== "ok" : Object.keys(w.failed_layers || {}).length))
+    .filter(w => filter === "all"
+      || (filter === "problems" && w.health !== "ok")
+      || (filter === "layers" && Object.keys(w.failed_layers || {}).length)
+      || (filter === "retire" && Object.keys(w.retire || {}).length))
     .filter(w => !q || [w.name, w.title, w.prefix].some(x => (x || "").toLowerCase().includes(q)))
     .sort((a, b) => ORDER[a.health] - ORDER[b.health] || b.streak - a.streak || a.name.localeCompare(b.name));
   document.getElementById("rows").innerHTML = rows.length ? rows.map(w => `
@@ -187,8 +206,9 @@ function render() {
 }
 function tiles() {
   const c = data.counts, n = data.workflows.length;
-  const withLayers = data.workflows.filter(w => Object.values(w.failed_layers || {}).some(v => !v.broken)).length;
-  const items = [[n, "workflows"], [c.ok || 0, "healthy"], [c.failing || 0, "failing"], [c.stale || 0, "stale"], [withLayers, "with failed layers"]];
+  const withLayers = data.workflows.filter(w => Object.values(w.failed_layers || {}).some(v => !v.broken && !v.quarantined)).length;
+  const items = [[n, "workflows"], [c.ok || 0, "healthy"], [c.failing || 0, "failing"], [c.stale || 0, "stale"],
+                 [withLayers, "with new failed layers"], [c.quarantined_layers || 0, "layers in quarantine"], [c.to_retire || 0, "layers to retire"]];
   document.getElementById("tiles").innerHTML = items.map(([v, l]) => `<li><b>${v}</b><span>${l}</span></li>`).join("");
 }
 document.querySelectorAll("[data-filter]").forEach(b => b.addEventListener("click", () => {
