@@ -106,18 +106,20 @@
           <th scope="col">Last run</th>
           <th scope="col">Last success</th>
           <th scope="col">Data updated</th>
+          <th scope="col" title="Next scheduled run, in UTC. Its files change only if the source has.">Next update</th>
           <th scope="col">Files</th>
           <th scope="col">Failed layers</th>
         </tr>
       </thead>
-      <tbody id="rows"><tr><td colspan="8" class="empty">Loading…</td></tr></tbody>
+      <tbody id="rows"><tr><td colspan="9" class="empty">Loading…</td></tr></tbody>
     </table>
   </div>
   <footer>
     <p><b>Failing</b>: the last run failed. <b>Stale</b>: no green run in twice the workflow's schedule.
        <b>Failed layers</b>: layers left as last published, with how many runs in a row each has failed.
        A layer on the broken list, or in <b>quarantine</b> (failed 3 runs in a row, now asked once a run),
-       does not fail the run. <b>To retire</b>: in quarantine and gone upstream (404, no such layer).</p>
+       does not fail the run. <b>To retire</b>: in quarantine and gone upstream (404, no such layer).
+       <b>Next update</b>: the next scheduled run, in UTC; its files change only if the source has.</p>
     <p>Refreshed after every run and hourly. Source: <a id="json" href="#">status.json</a>,
        <a id="repo" href="#">the build workflows</a>.</p>
   </footer>
@@ -179,6 +181,14 @@ function layers(w) {
   const label = `${n} layer${n > 1 ? "s" : ""}${r ? `, ${r} to retire` : ""}`;
   return `<details class="${quiet ? "quiet" : ""}"><summary>${label}</summary><ul>${items}</ul></details>`;
 }
+function next(w) {
+  const d = date(w.next_run);
+  if (!d) return '<span class="dash">on demand</span>';
+  const s = (d - Date.now()) / 1000;
+  const rel = s <= 0 ? "due" : s < 3600 ? `in ${Math.max(1, Math.round(s / 60))} min`
+    : s < 86400 ? `in ${Math.round(s / 3600)} h` : `in ${Math.round(s / 86400)} d`;
+  return `<div class="when">${day(d)} ${w.next_run.slice(11, 16)}<small>${rel}</small></div>`;
+}
 function last(w) {
   const r = w.runs[0];
   return r ? when(r.started, r.url) : '<span class="dash">-</span>';
@@ -200,9 +210,10 @@ function render() {
       <td>${last(w)}</td>
       <td>${when(w.last_success)}</td>
       <td>${when(w.updated)}</td>
+      <td>${next(w)}</td>
       <td class="num">${w.files ? w.files.toLocaleString("en-US") : '<span class="dash">-</span>'}</td>
       <td>${layers(w)}</td>
-    </tr>`).join("") : '<tr><td colspan="8" class="empty">Nothing matches.</td></tr>';
+    </tr>`).join("") : '<tr><td colspan="9" class="empty">Nothing matches.</td></tr>';
 }
 function tiles() {
   const c = data.counts, n = data.workflows.length;
@@ -230,7 +241,7 @@ fetch(`${SRC}?t=${Math.floor(Date.now() / 60000)}`).then(r => {
   render();
 }).catch(e => {
   document.getElementById("generated").textContent = "";
-  document.getElementById("rows").innerHTML = `<tr><td colspan="8" class="empty">Could not load the status (${esc(e.message)}).</td></tr>`;
+  document.getElementById("rows").innerHTML = `<tr><td colspan="9" class="empty">Could not load the status (${esc(e.message)}).</td></tr>`;
 });
 </script>
 </body>
