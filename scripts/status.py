@@ -148,6 +148,13 @@ def entry(w: dict, cats: dict[str, dict], now: dt.datetime) -> dict:
     layers = get_or(f"{PUBLIC}/{w['prefix']}/_status/{w['stamp']}.json", {}) if w["stamp"] else {}
     w["failed_layers"] = layers.get("layers", {})
     w["failed_layers_run"] = layers.get("run")
+    # Gone upstream (404, no such layer) and failing for 3 runs: its row in
+    # the layers CSV and these files are to remove, by hand (R2 deletes are
+    # confirmed, never automatic).
+    w["retire"] = {k: [f"{w['prefix']}/{v['theme']}/{k}.{ext}" for ext in ("parquet", "pmtiles", "png")]
+                   + [f"{w['prefix']}/catalog/{v['theme']}/{k}/"]
+                   for k, v in w["failed_layers"].items() if v.get("gone") and v.get("quarantined")
+                   and v.get("theme")}
     w["health"] = health(w, now)
     return w
 
@@ -162,13 +169,17 @@ def build(out: Path) -> None:
     counts: dict[str, int] = {}
     for e in entries:
         counts[e["health"]] = counts.get(e["health"], 0) + 1
+    counts["quarantined_layers"] = sum(v.get("quarantined", False) for e in entries
+                                       for v in e["failed_layers"].values())
+    counts["to_retire"] = sum(len(e["retire"]) for e in entries)
     doc = {"generated": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "repo": f"https://github.com/{GITHUB_REPO}",
            "counts": counts, "workflows": entries}
     out.write_text(json.dumps(doc, indent=1) + "\n")
     print(f"{len(entries)} workflows: " + ", ".join(f"{v} {k}" for k, v in sorted(counts.items())))
     for e in entries:
         if e["health"] != "ok" or e["failed_layers"]:
-            print(f"  {e['health']:8} {e['name']}: streak {e['streak']}, {len(e['failed_layers'])} failed layers")
+            print(f"  {e['health']:8} {e['name']}: streak {e['streak']}, {len(e['failed_layers'])} failed layers"
+                  + (f", to retire: {', '.join(e['retire'])}" if e["retire"] else ""))
 
 
 def upload(path: Path, remote: str, *, dry_run: bool) -> None:
@@ -188,7 +199,9 @@ def issue_body(w: dict) -> str:
               f"{r['conclusion'] or r['status']} ({r['url']})" for r in w["runs"][:5]]
     if w["failed_layers"]:
         lines += ["", "Layers that failed in its last run:", ""]
-        lines += [f"- `{k}` ({v['streak']} runs, since {v['since'][:10]}): {v['error'][:200]}"
+        lines += [f"- `{k}` ({v['streak']} runs, since {v['since'][:10]}"
+                  f"{', quarantine' if v.get('quarantined') else ''}"
+                  f"{', gone upstream: to retire' if k in w.get('retire', {}) else ''}): {v['error'][:200]}"
                   for k, v in sorted(w["failed_layers"].items())]
     lines += ["", "Status page: https://catalog.geomermaids.com/status/", "",
               "This issue is kept by `status.yml`: its body is rewritten on each pass, "

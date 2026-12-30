@@ -109,6 +109,19 @@ MIN_PAGE = 25
 PAGE_SECONDS = 600
 # Numbers the page files of a run (fetch_source).
 PAGE_FILES = itertools.count()
+# A layer that failed this many runs in a row is in quarantine (the published
+# _status/<name>.json counts them): asked with QUICK_ATTEMPTS a request and
+# no smaller pages, its failure reported but kept out of failed.json, so the
+# run stays green. WA's change detection layer cost 4 h a run in halved pages
+# before it was retired. It leaves quarantine the first run it builds.
+QUARANTINE_AFTER = 3
+QUICK_ATTEMPTS = 2
+# Whether this thread works on a quarantined layer (get() reads it).
+QUICK = threading.local()
+# Errors that say the layer or its service is gone, not slow or broken: a
+# quarantined layer failing so is listed on the status page to retire.
+GONE = re.compile(r"HTTP Error 404|Invalid URL|not found|does not exist|Service .* not started",
+                  re.IGNORECASE)
 
 
 @dataclass
@@ -216,6 +229,8 @@ def get(u: str, params: dict | None = None, attempts: int = 6) -> dict:
     overloaded request with HTTP 200 and an `error` object as often as with a
     5xx. A response cut off midway (IncompleteRead) is retried too."""
     full = u + "?" + urllib.parse.urlencode({**(params or {}), "f": "json"})
+    if getattr(QUICK, "on", False):
+        attempts = min(attempts, QUICK_ATTEMPTS)
     for attempt in range(1, attempts + 1):
         try:
             with urllib.request.urlopen(full, timeout=180) as r:
@@ -365,22 +380,25 @@ def clean(text: str | None) -> str | None:
     return text or None
 
 
-def upstream(p: Profile, only: list[str] | None = None) -> dict:
+def upstream(p: Profile, only: list[str] | None = None, quick: frozenset[str] = frozenset()) -> dict:
     """Each layer's sources and a fingerprint of their last edits and counts:
     a layer is rebuilt when it moves. A source without an edit date is
     fingerprinted as its server's `undated` says."""
     rows = [r for r in layers(p) if not only or r["id"] in only]
     flat = [(r["id"], s) for r in rows for s in r["sources"]]
 
-    def safe(src: dict) -> dict:
+    def safe(layer_id: str, src: dict) -> dict:
         # One unreachable service must not stop the healthy layers.
+        QUICK.on = layer_id in quick
         try:
-            return source_info(p, src)
+            return source_info(p, src) | ({"quick": True} if QUICK.on else {})
         except (Exception, SystemExit) as e:  # noqa: BLE001
             return {"error": f"{url(p, src)}: {type(e).__name__}: {e}"[:500]}
+        finally:
+            QUICK.on = False
 
     with ThreadPoolExecutor(8) as ex:
-        infos = list(ex.map(lambda x: safe(x[1]), flat))
+        infos = list(ex.map(lambda x: safe(*x), flat))
     out: dict[str, dict] = {}
     today = dt.date.today().isoformat()
     for (layer_id, _), info in zip(flat, infos):
@@ -470,6 +488,8 @@ def fetch_source(con, info: dict, work: Path, table: str, target_crs: str | None
     target_crs = target_crs or info["crs"]
     oid = info["oid"]
     by_offset = info.get("by_offset", False)
+    # A quarantined layer: few attempts a request (get), no smaller pages.
+    quick = QUICK.on = info.get("quick", False)
     # The ranges are ranges of ids in a where clause: one walk by offset.
     ranges = [(-1, None)] if by_offset else oid_ranges(info, workers)
     names = info.get("fold_names") or {}
@@ -503,6 +523,7 @@ def fetch_source(con, info: dict, work: Path, table: str, target_crs: str | None
         return next(v for key, v in a.items() if key.lower() == oid.lower())
 
     def walk(k: int, lo: int, hi: int | None) -> None:
+        QUICK.on = quick
         last, page = lo, info["page"]
         if paging:
             # No page larger than the layer: halving a 2000-row page of a
@@ -538,7 +559,7 @@ def fetch_source(con, info: dict, work: Path, table: str, target_crs: str | None
                                   attempts=2 if page > 1 else 6)
                         break
                     except RuntimeError as e:
-                        if page <= 1:
+                        if page <= 1 or quick:
                             raise
                         page //= 2
                         params = request(page)
@@ -945,20 +966,31 @@ class Publisher:
             self.copy(f"_files/{self.p.name}.json", "Cache-Control: public, max-age=300")
 
 
-def write_status(p: Profile, out: Path, public: str, failed: dict[str, str],
-                 deferred: list[str]) -> None:
+def published_status(p: Profile, public: str) -> dict[str, dict]:
+    """The layers that failed in the last published run, with their streaks."""
+    return get_json(f"{public}/_status/{p.name}.json", {}).get("layers", {})
+
+
+def quarantined(prev: dict[str, dict]) -> frozenset[str]:
+    return frozenset(k for k, v in prev.items() if v.get("streak", 0) >= QUARANTINE_AFTER)
+
+
+def write_status(p: Profile, out: Path, prev: dict[str, dict], failed: dict[str, str],
+                 deferred: list[str], themes: dict[str, str]) -> None:
     """_status/<name>.json, read by the status page (scripts/status.py): the
     layers that failed in this run, each with the number of runs in a row it
-    has failed and since when, counted from the published copy. A layer left
-    for the next run by the time budget keeps its count."""
-    prev = get_json(f"{public}/_status/{p.name}.json", {}).get("layers", {})
+    has failed and since when, counted from the published copy, whether it is
+    now in quarantine, and whether its error says it is gone upstream. A
+    layer left for the next run by the time budget keeps its count."""
     now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     run = os.environ.get("GITHUB_RUN_ID")
     layers = {}
     for k, err in sorted(failed.items()):
         before = prev.get(k, {})
-        layers[k] = {"error": err[:500], "streak": before.get("streak", 0) + 1,
-                     "since": before.get("since", now), "broken": k in p.broken}
+        streak = before.get("streak", 0) + 1
+        layers[k] = {"theme": themes.get(k), "error": err[:500], "streak": streak,
+                     "since": before.get("since", now), "broken": k in p.broken,
+                     "quarantined": streak >= QUARANTINE_AFTER, "gone": bool(GONE.search(err))}
     layers.update({k: prev[k] for k in deferred if k in prev and k not in layers})
     doc = {"name": p.name, "at": now, "layers": layers,
            "run": run and f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/"
@@ -976,8 +1008,13 @@ def build(p: Profile, work: Path, out: Path, *, public: str, only: list[str] | N
     if only and (unknown := set(only) - {r["id"] for r in rows}):
         sys.exit(f"not in {p.layers_csv.name}: {sorted(unknown)}")
     published = get_json(f"{public}/_source.json", {})
+    prev_status = published_status(p, public)
+    quarantine = quarantined(prev_status)
+    if quarantine:
+        print(f"  in quarantine (failed {QUARANTINE_AFTER}+ runs in a row, asked once): "
+              f"{', '.join(sorted(quarantine))}", flush=True)
     t0 = time.monotonic()
-    source = upstream(p, only)
+    source = upstream(p, only, quarantine)
     print(f"  upstream read in {time.monotonic() - t0:.0f} s", flush=True)
     publisher = Publisher(p, out, publish, public) if publish else None
 
@@ -1190,9 +1227,10 @@ def build(p: Profile, work: Path, out: Path, *, public: str, only: list[str] | N
     write_index(set(by_theme))
     write_source()
     known = {k: v for k, v in failed.items() if k in p.broken}
-    (out / "failed.json").write_text(
-        json.dumps({k: v for k, v in failed.items() if k not in known}, indent=2) + "\n")
-    write_status(p, out, public, failed, deferred)
+    held = {k: v for k, v in failed.items() if k in quarantine and k not in known}
+    (out / "failed.json").write_text(json.dumps(
+        {k: v for k, v in failed.items() if k not in known and k not in held}, indent=2) + "\n")
+    write_status(p, out, prev_status, failed, deferred, {r["id"]: r["theme"] for r in rows})
     if publisher:
         publisher.meta([f"{t}/{f}" for t in by_theme for f in ("_manifest.json", "ATTRIBUTION.txt")]
                        + ["index.json", "snapshots.json", "_source.json", f"_status/{p.name}.json"])
@@ -1202,9 +1240,14 @@ def build(p: Profile, work: Path, out: Path, *, public: str, only: list[str] | N
     if known:
         print(f"  {len(known)} layers still broken upstream (Profile.broken, not in "
               f"failed.json): {', '.join(known)}", flush=True)
+    if held:
+        print(f"  {len(held)} layers still failing in quarantine (not in failed.json): "
+              f"{', '.join(held)}", flush=True)
+    if freed := sorted(k for k in quarantine if k in built and k not in failed):
+        print(f"  out of quarantine, built again: {', '.join(freed)}", flush=True)
     if fixed := sorted(k for k in p.broken if k in built and k not in failed):
         print(f"  built again, to take out of Profile.broken: {', '.join(fixed)}", flush=True)
-    if new := [k for k in failed if k not in known]:
+    if new := [k for k in failed if k not in known and k not in held]:
         print(f"  {len(new)} layers failed (failed.json): {', '.join(new)}", flush=True)
 
 
@@ -1213,6 +1256,7 @@ def main(p: Profile, doc: str) -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     u = sub.add_parser("upstream", help="print each layer's fingerprint")
     u.add_argument("--layer", action="append")
+    u.add_argument("--public", default=p.public, help="where the published status is read")
     b = sub.add_parser("build", help="fetch, convert, tile and verify the layers that moved")
     b.add_argument("--work-dir", type=Path, default=Path("work"))
     b.add_argument("--out-dir", type=Path, required=True, help=f"the {p.name}/ prefix")
@@ -1228,11 +1272,12 @@ def main(p: Profile, doc: str) -> None:
                    help="upload each layer as soon as it is built (rclone remote of the prefix)")
     args = ap.parse_args()
     if args.cmd == "upstream":
-        src = upstream(p, args.layer)
+        quarantine = quarantined(published_status(p, args.public))
+        src = upstream(p, args.layer, quarantine)
         for k, v in src.items():
-            if v.get("error") and k in p.broken:
-                # Known (Profile.broken): reported, not counted as unreachable,
-                # so it does not turn the run red.
+            if v.get("error") and (k in p.broken or k in quarantine):
+                # Known (Profile.broken, or in quarantine): reported, not
+                # counted as unreachable, so it does not turn the run red.
                 print(f"still broken upstream, left out: {k}: {v['error']}", file=sys.stderr)
             elif v.get("error"):
                 print(f"unreachable, left out: {k}: {v['error']}", file=sys.stderr)

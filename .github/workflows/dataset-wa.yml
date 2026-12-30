@@ -92,7 +92,10 @@ jobs:
             'to_entries | map(select(.value.fingerprint != $was[.key].fingerprint)) | map(.key) | join(" ")' \
             upstream.json)
           echo "moved: ${moved:-none}"
-          if [ -z "$moved" ] && [ "${{ inputs.force }}" != "true" ] && [ "$PUBLISH" = "true" ]; then
+          # A service that did not answer starts the build too: it records the
+          # failure (_status/), and a layer failing 3 runs in a row goes into
+          # quarantine, reported above as "still broken" from then on.
+          if [ -z "$moved" ] && [ -z "${unreachable% }" ] && [ "${{ inputs.force }}" != "true" ] && [ "$PUBLISH" = "true" ]; then
             echo "nothing moved upstream"; echo "go=false" >> "$GITHUB_OUTPUT"
           else
             echo "go=true" >> "$GITHUB_OUTPUT"
