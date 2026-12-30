@@ -89,6 +89,40 @@ def cadence_days(text: str) -> float | None:
     return min(out) if out else None
 
 
+def cron_field(text: str, lo: int, hi: int) -> set[int]:
+    out = set()
+    for part in text.split(","):
+        rng, _, step = part.partition("/")
+        a, b = (lo, hi) if rng == "*" else (int(rng.partition("-")[0]), int(rng.partition("-")[2] or rng))
+        out.update(range(a, b + 1, int(step or 1)))
+    return out
+
+
+def next_run(crons: list[str], now: dt.datetime) -> str | None:
+    """The next scheduled start, in UTC, over all the workflow's cron lines.
+    None when it only runs on demand."""
+    best = None
+    for expr in crons:
+        mi, ho, dom, mon, dow = expr.split()
+        mins, hours = sorted(cron_field(mi, 0, 59)), sorted(cron_field(ho, 0, 23))
+        doms, mons = cron_field(dom, 1, 31), cron_field(mon, 1, 12)
+        dows = {d % 7 for d in cron_field(dow, 0, 7)}
+        for i in range(400):
+            d = (now + dt.timedelta(days=i)).date()
+            on_dom, on_dow = d.day in doms, (d.weekday() + 1) % 7 in dows
+            # cron: when both day fields are restricted, either one matches
+            ok = (on_dom or on_dow) if dom != "*" and dow != "*" else (on_dom and on_dow)
+            if d.month not in mons or not ok:
+                continue
+            t = next((dt.datetime(d.year, d.month, d.day, h, m, tzinfo=dt.timezone.utc)
+                      for h in hours for m in mins
+                      if dt.datetime(d.year, d.month, d.day, h, m, tzinfo=dt.timezone.utc) > now), None)
+            if t:
+                best = min(best, t) if best else t
+                break
+    return best.isoformat().replace("+00:00", "Z") if best else None
+
+
 def workflows() -> list[dict]:
     """Every workflow that publishes, with its bucket prefix and the name of
     its _files/ stamp, read from the workflow file."""
@@ -101,7 +135,8 @@ def workflows() -> list[dict]:
         prefixes = sorted(set(re.findall(r"parquetry:parquetry/([a-z0-9-]+)", text)))
         stamp = re.search(r"_files/([a-z0-9-]+)\.json", text)
         out.append({"workflow": f.name, "name": name, "prefix": prefixes[0] if prefixes else None,
-                    "stamp": stamp[1] if stamp else None, "cadence_days": cadence_days(text)})
+                    "stamp": stamp[1] if stamp else None, "cadence_days": cadence_days(text),
+                    "crons": re.findall(r'cron:\s*"([^"]+)"', text)})
     return out
 
 
@@ -145,6 +180,7 @@ def entry(w: dict, cats: dict[str, dict], now: dt.datetime) -> dict:
     # publish to one prefix, such as census/).
     w["checked"], w["updated"] = stamp.get("checked"), stamp.get("updated") or cat.get("updated")
     w["files"] = len(stamp.get("files", {})) or None
+    w["next_run"] = next_run(w.pop("crons"), now)
     layers = get_or(f"{PUBLIC}/{w['prefix']}/_status/{w['stamp']}.json", {}) if w["stamp"] else {}
     w["failed_layers"] = layers.get("layers", {})
     w["failed_layers_run"] = layers.get("run")
