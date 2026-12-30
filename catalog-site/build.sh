@@ -53,6 +53,9 @@ rm -f "$here/public/CNAME"
 # Source maps are two thirds of the build and no use to a reader.
 find "$here/public" -name "*.map" -delete
 echo "$BROWSER_SHA" > "$here/public/BROWSER_VERSION"
+# The status page (catalog-site/status/), beside the browser: it reads
+# status/status.json from the bucket when it opens (scripts/status.py).
+cp -R "$here/status" "$here/public/status"
 # Cloudflare Web Analytics (cookieless) on the page, before </head>.
 BEACON="<!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{\"token\": \"0a3120ddb2ca44efb4f7001c708a897f\"}'></script><!-- End Cloudflare Web Analytics -->"
 BEACON="$BEACON" perl -0pi -e 's|</head>|$ENV{BEACON}</head>|' "$here/public/index.html"
