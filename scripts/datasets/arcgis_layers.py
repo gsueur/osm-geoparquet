@@ -1275,10 +1275,15 @@ def main(p: Profile, doc: str) -> None:
         quarantine = quarantined(published_status(p, args.public))
         src = upstream(p, args.layer, quarantine)
         for k, v in src.items():
-            if v.get("error") and (k in p.broken or k in quarantine):
-                # Known (Profile.broken, or in quarantine): reported, not
-                # counted as unreachable, so it does not turn the run red.
+            if v.get("error") and k in p.broken:
+                # Known (Profile.broken): reported, not counted as
+                # unreachable, so it does not turn the run red.
                 print(f"still broken upstream, left out: {k}: {v['error']}", file=sys.stderr)
+            elif k in quarantine:
+                # In quarantine, answering or not: the workflow still runs the
+                # build, which counts the streak, records the latest error
+                # (gone upstream?) and lets a layer that answers again out.
+                print(f"in quarantine: {k}: {v.get('error') or 'answers again'}", file=sys.stderr)
             elif v.get("error"):
                 print(f"unreachable, left out: {k}: {v['error']}", file=sys.stderr)
         print(json.dumps({k: {x: v[x] for x in ("fingerprint", "last_modified", "count")}
