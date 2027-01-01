@@ -92,6 +92,19 @@ adds them to the published release without rebuilding it. Its Portolan catalog i
 disclaimers) are encoded in its `ATTRIBUTION.txt`, quoted from the Terms of
 Use shipped inside the FAO archives.
 
+geoBoundaries gbOpen (`scripts/datasets/geoboundaries.py`, workflow
+`dataset-geoboundaries.yml`, checked monthly against the current annual
+release) adds what GAUL lacks: levels ADM3 to ADM5 where the source goes that
+deep, the national agency behind each boundary, and its licence on every row.
+One file per level (`ADM0.parquet` to `ADM5.parquet`) and one per country and
+level (`country=<iso3>/ADM2.parquet`), the CGAZ world composite
+(`CGAZ_ADM0.parquet` to `CGAZ_ADM2.parquet`), each with PMTiles, under
+`https://parquetry.geomermaids.com/geoboundaries/<release>/` (`latest.json`
+names the current one). Boundaries licensed as a permission to geoBoundaries
+alone are left out, there and in CGAZ. Catalog:
+`https://parquetry.geomermaids.com/geoboundaries/catalog/catalog.json`
+(`scripts/datasets/geoboundaries_catalog.py`).
+
 US Census Bureau TIGER/Line (`scripts/datasets/census.py`, workflow
 `dataset-census.yml`, checked weekly against the source's Last-Modified)
 sits under `https://parquetry.geomermaids.com/census/tiger/<year>/<product>/`:

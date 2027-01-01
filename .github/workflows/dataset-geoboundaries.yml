@@ -1,0 +1,157 @@
+# Build and publish geoBoundaries (gbOpen) to parquetry:parquetry/geoboundaries/<release>/.
+#
+# geoBoundaries publishes an annual release (9.0 on 2026-12-31). The monthly
+# run asks which release is current (/api/catalog/availability) and builds
+# only when it differs from the one published (geoboundaries/latest.json).
+# A new release goes to its own prefix; the previous one stays until removed.
+#
+#   build    download, convert, tile and verify; upload nothing
+#   publish  the same, then upload the data, the catalog and latest.json
+#
+# scripts/datasets/geoboundaries.py downloads ~12.7 GB of GeoJSON (692
+# boundaries, four at a time, checked against the release's sha256 list)
+# and the three CGAZ GeoPackages.
+
+name: dataset-geoboundaries
+
+on:
+  schedule:
+    - cron: "17 7 5 * *"
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: "build converts, tiles and checks; publish also uploads"
+        type: choice
+        options: [build, publish]
+        default: build
+      force:
+        description: "Build even if the current release is already published"
+        type: boolean
+        default: false
+
+concurrency:
+  group: dataset-geoboundaries
+  cancel-in-progress: false
+
+env:
+  REMOTE: parquetry:parquetry/geoboundaries
+  PUBLIC: https://parquetry.geomermaids.com/geoboundaries
+  PUBLISH: ${{ github.event_name == 'schedule' || inputs.stage == 'publish' }}
+  LC_ALL: C.UTF-8
+  RCLONE_CONFIG: /dev/null
+  RCLONE_CONFIG_PARQUETRY_TYPE: s3
+  RCLONE_CONFIG_PARQUETRY_PROVIDER: Cloudflare
+  RCLONE_CONFIG_PARQUETRY_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+  RCLONE_CONFIG_PARQUETRY_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+  RCLONE_CONFIG_PARQUETRY_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+  RCLONE_CONFIG_PARQUETRY_ACL: private
+  RCLONE_CONFIG_PARQUETRY_NO_CHECK_BUCKET: "true"
+
+jobs:
+  geoboundaries:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.1.0
+      - run: uv sync --project scripts
+
+      - name: Which release?
+        id: check
+        run: |
+          uv run --project scripts python scripts/datasets/geoboundaries.py release | tee release.json
+          version=$(jq -r .version release.json)
+          live=$(curl -fsS "$PUBLIC/latest.json" | jq -r .version || echo none)
+          echo "current $version, published ${live:-none}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$version" = "$live" ] && [ "${{ inputs.force }}" != "true" ] && [ "$PUBLISH" = "true" ]; then
+            echo "release $version already published"; echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Work dir on the runner's big scratch disk
+        if: steps.check.outputs.go == 'true'
+        run: |
+          sudo mkdir -p /mnt/work && sudo chown "$USER" /mnt/work
+          echo "WORK=/mnt/work" >> "$GITHUB_ENV"
+          df -h /mnt; free -g
+
+      - name: tylertoo and rclone
+        if: steps.check.outputs.go == 'true'
+        run: |
+          uv run --project scripts python scripts/datasets/pmtiles.py install --dest "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          curl -fsSL --retry 3 https://rclone.org/install.sh | sudo bash >/dev/null
+          rclone version | sed -n 1p
+
+      - name: Download, convert, tile and verify
+        if: steps.check.outputs.go == 'true'
+        run: |
+          OUT="$WORK/out/${{ steps.check.outputs.version }}"
+          echo "OUT=$OUT" >> "$GITHUB_ENV"
+          /usr/bin/time -v uv run --project scripts python scripts/datasets/geoboundaries.py build \
+            --work-dir "$WORK/tmp" --out-dir "$OUT" 2> >(tee "$WORK/time.txt" >&2)
+          grep -E "Maximum resident|Elapsed" "$WORK/time.txt"
+          du -sh "$OUT"; ls -la "$OUT"
+          jq -c '{left_out, share_alike, repaired: (.repaired | length), pmtiles: [.pmtiles[] | {file, min_zoom, bytes}]}' "$OUT/_manifest.json"
+
+      # Committed under catalog/thumbnails/geoboundaries/; rendered here when
+      # missing and attached as an artifact to commit.
+      - name: Thumbnails, when missing
+        if: steps.check.outputs.go == 'true'
+        run: |
+          names=$(jq -r '(.files + .cgaz)[].name' "$OUT/_manifest.json")
+          missing=$(for n in $names; do [ -f "catalog/thumbnails/geoboundaries/$n.png" ] || echo "$n"; done)
+          if [ -n "$missing" ]; then
+            uv run --project scripts --with matplotlib python scripts/datasets/geoboundaries_catalog.py \
+              thumbnails --out-dir "$OUT" --layers $missing
+          fi
+      - uses: actions/upload-artifact@v7.0.1
+        if: steps.check.outputs.go == 'true'
+        with:
+          name: geoboundaries-thumbnails
+          path: catalog/thumbnails/geoboundaries/
+
+      - name: STAC catalog, rendered and checked
+        if: steps.check.outputs.go == 'true'
+        run: |
+          uv run --project scripts python scripts/datasets/geoboundaries_catalog.py build --out-dir "$OUT" --dest build/catalog
+          uv run --project scripts python scripts/datasets/geoboundaries_catalog.py check build/catalog
+
+      # Data, then the manifest and attribution, then the stamp the catalog
+      # reads, then the catalog, then latest.json: nothing links a file that
+      # is not there yet.
+      - name: Upload
+        if: steps.check.outputs.go == 'true' && env.PUBLISH == 'true'
+        run: |
+          V=${{ steps.check.outputs.version }}
+          CACHE="Cache-Control: public, max-age=31536000, immutable" \
+            scripts/upload_changed.sh "$OUT" "$REMOTE/$V" "$PUBLIC/$V" geoboundaries "$V"
+          rclone copy "$OUT" "$REMOTE/$V" --max-depth 1 --include _manifest.json --include ATTRIBUTION.txt \
+            --ignore-times --header-upload "Cache-Control: public, max-age=300"
+          rclone copy "$OUT/_files" "$REMOTE/$V/_files" --include "*.json" --ignore-times \
+            --header-upload "Cache-Control: public, max-age=300"
+
+      - name: STAC catalog, published
+        if: steps.check.outputs.go == 'true' && env.PUBLISH == 'true'
+        run: |
+          uv run --project scripts python scripts/datasets/geoboundaries_catalog.py publish --out-dir "$OUT" --remote "$REMOTE"
+          jq -n --arg v "${{ steps.check.outputs.version }}" --slurpfile r release.json \
+            '{version: $v, published: $r[0].published, snapshot: $r[0].snapshot}' > latest.json
+          rclone copyto latest.json "$REMOTE/latest.json" --ignore-times \
+            --header-upload "Cache-Control: public, max-age=300"
+
+      - name: Check what is live
+        if: steps.check.outputs.go == 'true' && env.PUBLISH == 'true'
+        run: |
+          V=${{ steps.check.outputs.version }}
+          fail=0
+          for f in latest.json $V/ADM0.parquet $V/ADM2.parquet $V/ADM2.pmtiles $V/CGAZ_ADM1.parquet \
+                   $V/country=FRA/ADM2.parquet $V/_manifest.json $V/ATTRIBUTION.txt \
+                   catalog/catalog.json catalog/adm2/collection.json catalog/adm2/thumbnail.png; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -I "$PUBLIC/$f")
+            [ "$code" = "200" ] && echo "ok  $f" || { echo "BAD $f -> $code"; fail=1; }
+          done
+          exit $fail
