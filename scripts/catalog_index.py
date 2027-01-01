@@ -71,6 +71,7 @@ COVERS = {
     "osm": "Canada, Mexico, United States",
     "gmwid": "World",
     "gaul": "World",
+    "geoboundaries": "World",
     "worldpop": "World",
     "clc": "Europe",
     "natural-earth": "World",

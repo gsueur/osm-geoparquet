@@ -24,6 +24,7 @@ on:
       - dataset-copernicus-dem
       - dataset-fire
       - dataset-gaul
+      - dataset-geoboundaries
       - dataset-gazetteer
       - dataset-gem15
       - dataset-geoconnex

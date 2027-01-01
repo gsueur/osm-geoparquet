@@ -57,6 +57,9 @@ DATASETS = [
               "from OpenStreetMap.", "https://gmwid.geomermaids.com/"),
     ("gaul", "FAO's administrative units for every country: countries, first and "
              "second levels.", SITE),
+    ("geoboundaries", "geoBoundaries' administrative units for every country, mostly from "
+                      "national agencies, down to ADM5 where the source goes that deep, with "
+                      "each boundary's source and licence.", SITE),
     ("worldpop", "WorldPop's 2025 population for every country on H3 cells, with age groups "
                  "and sex: 8.2 billion people, one file per country and a world file.", SITE),
     ("clc", "The EEA's pan-European land cover inventory, for Europe and per country.", SITE),
