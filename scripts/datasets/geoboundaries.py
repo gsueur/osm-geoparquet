@@ -58,6 +58,7 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import os
 import re
 import sys
 import time
@@ -67,6 +68,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import duckdb
+
+# GDAL refuses a GeoJSON feature over 200 MB by default; a country outline at
+# full resolution goes past that (first full build, 2027-01-01).
+os.environ.setdefault("OGR_GEOJSON_MAX_OBJ_SIZE", "0")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from datasets import pmtiles  # noqa: E402
