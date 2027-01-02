@@ -454,12 +454,20 @@ def thumbnails(out_dir: Path, names: list[str] | None) -> None:
     names = names or [e["name"] for e in manifest["files"] + manifest.get("cgaz", [])]
     con = connect(remote=False)
     con.execute("INSTALL spatial; LOAD spatial;")
-    x0, y0, x1, y1, aspect = shared_frame(-180.0, -60.0, 180.0, 84.0)
-    tol = (x1 - x0) / 1200
     THUMBS.mkdir(parents=True, exist_ok=True)
     for name in names:
+        src = out_dir / (name + ".parquet")
+        level = int(name[-1])
+        if level <= 2:
+            box = (-180.0, -60.0, 180.0, 84.0)
+        else:
+            # ADM3-5 cover a few dozen countries: frame them, not the world.
+            box = con.execute(f"SELECT min(bbox.xmin), greatest(min(bbox.ymin), -60), max(bbox.xmax), "
+                              f"least(max(bbox.ymax), 84) FROM read_parquet('{src}')").fetchone()
+        x0, y0, x1, y1, aspect = shared_frame(*box)
+        tol = (x1 - x0) / 1200
         rows = con.execute(f"SELECT ST_AsWKB(ST_SimplifyPreserveTopology(geometry, {tol})) "
-                           f"FROM read_parquet('{out_dir / (name + '.parquet')}')").fetchall()
+                           f"FROM read_parquet('{src}')").fetchall()
         geoms = shapely.from_wkb([bytes(r[0]) for r in rows])
         rings = shapely.get_exterior_ring(shapely.get_parts(geoms))
         fig = plt.figure(figsize=(6, 4), dpi=100)
@@ -468,7 +476,9 @@ def thumbnails(out_dir: Path, names: list[str] | None) -> None:
         fig.patch.set_facecolor(shared_bg())
         ax.add_collection(PolyCollection([shapely.get_coordinates(r) for r in rings],
                                          facecolors="#4f78a8" if name.startswith("CGAZ") else "#6f9a5b",
-                                         edgecolors="#ffffff", linewidths=0.15, alpha=0.85))
+                                         # White edges on thousands of small units wash the fill out.
+                                         edgecolors="#ffffff", linewidths=0.15 if level <= 1 else 0.0,
+                                         alpha=0.85))
         ax.set_xlim(x0, x1)
         ax.set_ylim(y0, y1)
         ax.set_aspect(aspect)
